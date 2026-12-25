@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const PRIMARY_DOMAIN = (process.env.ZRC_PRIMARY_DOMAIN || 'coremail.shop').trim();
-export const GITHUB_OWNER = (process.env.GITHUB_OWNER || 'zahidul2000dec').trim();
-export const GITHUB_REPO = (process.env.GITHUB_REPO || 'zrc-browser').trim();
+export const GITHUB_OWNER = (process.env.GITHUB_OWNER || 'ghuretakao22-gif').trim();
+export const GITHUB_REPO = (process.env.GITHUB_REPO || 'ZRC_Browser').trim();
 export const GITHUB_BRANCH = (process.env.GITHUB_BRANCH || 'main').trim();
 
 export function safeEqual(a, b) {

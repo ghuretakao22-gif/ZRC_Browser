@@ -4,8 +4,8 @@ export const PRIMARY_BASE_URL = `https://${PRIMARY_DOMAIN}`;
 export const BRAND_NAME = 'ZRC Browser';
 export const BRAND_SUBTITLE = 'Anti-Detect Engine';
 
-export const GITHUB_REPO_OWNER = process.env.ZRC_GITHUB_OWNER?.trim() || 'zahidul2000dec';
-export const GITHUB_REPO_NAME = process.env.ZRC_GITHUB_REPO?.trim() || 'zrc-browser';
+export const GITHUB_REPO_OWNER = process.env.ZRC_GITHUB_OWNER?.trim() || 'ghuretakao22-gif';
+export const GITHUB_REPO_NAME = process.env.ZRC_GITHUB_REPO?.trim() || 'ZRC_Browser';
 
 export const DEFAULT_UPDATE_FEED_URL =
   process.env.ZRC_UPDATE_FEED_URL?.trim() || `${PRIMARY_BASE_URL}/api/releases/`;
