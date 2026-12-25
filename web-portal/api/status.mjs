@@ -50,6 +50,7 @@ export default async function handler(req, res) {
       latestVersion: release.latestVersion,
       releaseDate: release.releaseDate,
       fileSizeWin: release.fileSizeWin,
+      fileSha256Win: release.fileSha256Win,
       downloadUrlWin: release.downloadUrlWin,
       downloadUrlMac: release.downloadUrlMac,
       releaseReady: release.releaseReady,

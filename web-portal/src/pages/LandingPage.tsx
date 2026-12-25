@@ -1,10 +1,15 @@
+import { useState } from 'react';
 import {
   Activity,
   Apple,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  Copy,
   Cpu,
   Download,
   Globe,
+  Info,
   Layers,
   Lock,
   Monitor,
@@ -16,21 +21,37 @@ import { PublicStatusPayload } from '../App';
 
 interface LandingPageProps {
   status: PublicStatusPayload | null;
-  onOpenAdmin: () => void;
+  onNavigate: (to: 'home' | 'admin' | 'privacy' | 'terms') => void;
 }
 
+const FALLBACK_WIN_SHA256 = 'df680728975b544c30ffc336060ecacb24bba206519f5d8916ff02b3b5994ac5';
+
 function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '100 MB';
+  if (!bytes || bytes <= 0) return '100.2 MB';
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function LandingPage({ status, onOpenAdmin }: LandingPageProps) {
+export function LandingPage({ status, onNavigate }: LandingPageProps) {
+  const [copiedHash, setCopiedHash] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+
   const version = status?.latestVersion || '1.7.0';
-  const winUrl = status?.downloadUrlWin || '/api/releases/ZRC%20Browser%20Setup%201.7.0.exe';
+  const winUrl = status?.downloadUrlWin || '/api/releases/ZRC.Browser.Setup.1.7.0.exe';
   const macUrl = status?.downloadUrlMac || null;
+  const sha256Win = status?.fileSha256Win || FALLBACK_WIN_SHA256;
   const releaseDate = status?.releaseDate
     ? new Date(status.releaseDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
     : 'Dec 25, 2026';
+
+  const handleCopySha = async () => {
+    try {
+      await navigator.clipboard.writeText(sha256Win);
+      setCopiedHash(true);
+      setTimeout(() => setCopiedHash(false), 2000);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
 
   const features = [
     {
@@ -60,8 +81,8 @@ export function LandingPage({ status, onOpenAdmin }: LandingPageProps) {
     },
     {
       icon: Lock,
-      title: 'AES/SafeStorage Isolation',
-      desc: '100% isolated profile directories, SQLite WAL storage, and zero cross-profile cookie or DNS contamination.',
+      title: 'Clean Local Storage Only',
+      desc: '100% isolated profile directories, SQLite WAL storage, zero bundled adware, and standard Add/Remove uninstall.',
     },
   ];
 
@@ -103,7 +124,7 @@ export function LandingPage({ status, onOpenAdmin }: LandingPageProps) {
             </a>
             <button
               type="button"
-              onClick={onOpenAdmin}
+              onClick={() => onNavigate('admin')}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-semibold text-[#F6DF92] transition-colors"
             >
               <Lock className="w-3.5 h-3.5" />
@@ -162,7 +183,57 @@ export function LandingPage({ status, onOpenAdmin }: LandingPageProps) {
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-4 text-left">
+          <div className="flex flex-col items-center gap-2.5 pt-1">
+            <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 rounded-xl border border-white/12 bg-white/5 text-[11px] max-w-full">
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-400 shrink-0">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                SHA-256 Verified Checksum:
+              </span>
+              <code className="font-mono text-[#CBD5E1] break-all sm:break-normal text-[10.5px]">
+                {sha256Win}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopySha()}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-white/15 bg-white/8 hover:bg-white/15 text-[#F6DF92] font-semibold transition-colors shrink-0"
+              >
+                {copiedHash ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                {copiedHash ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+
+            <div className="w-full max-w-xl text-left">
+              <button
+                type="button"
+                onClick={() => setGuideOpen((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl border border-white/10 bg-white/4 hover:bg-white/8 text-xs font-medium text-[#CBD5E1] transition-colors"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Info className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  First-Time Windows Install Guide
+                </span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${guideOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {guideOpen && (
+                <div className="mt-1.5 rounded-xl border border-[#D4AF37]/25 bg-[#12151E] px-4 py-3 text-xs text-[#CBD5E1] space-y-1.5">
+                  <p className="font-semibold text-[#F6DF92]">
+                    If Windows SmartScreen appears on a new release:
+                  </p>
+                  <ol className="list-decimal list-inside space-y-1 text-[#94A3B8]">
+                    <li>
+                      Click <strong className="text-[#F5F6F8]">More info</strong> in the SmartScreen prompt.
+                    </li>
+                    <li>
+                      Click <strong className="text-[#F5F6F8]">Run anyway</strong> (unsigned open-source build — verify
+                      the SHA-256 checksum shown above).
+                    </li>
+                  </ol>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 text-left">
             {[
               { label: 'Current Version', value: `v${version}` },
               { label: 'Chrome Core', value: status?.dailyIntel?.chromeVersion || '159.0.8154.112' },
@@ -216,7 +287,27 @@ export function LandingPage({ status, onOpenAdmin }: LandingPageProps) {
       </main>
 
       <footer className="relative z-10 border-t border-white/10 py-5 px-4 text-center text-xs text-[#64748B]">
-        ZRC Browser v{version} · coremail.shop · Automated Daily Build {status?.dailyIntel?.dailyBuildId ?? 'Active'}
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>
+            ZRC Browser v{version} · coremail.shop · Automated Daily Build {status?.dailyIntel?.dailyBuildId ?? 'Active'}
+          </span>
+          <div className="flex items-center gap-4 text-[#94A3B8]">
+            <button type="button" onClick={() => onNavigate('privacy')} className="hover:text-[#F6DF92] transition-colors">
+              Privacy Policy
+            </button>
+            <button type="button" onClick={() => onNavigate('terms')} className="hover:text-[#F6DF92] transition-colors">
+              Terms of Use
+            </button>
+            <a
+              href="https://github.com/ghuretakao22-gif/ZRC_Browser"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[#F6DF92] transition-colors"
+            >
+              GitHub Source
+            </a>
+          </div>
+        </div>
       </footer>
     </div>
   );

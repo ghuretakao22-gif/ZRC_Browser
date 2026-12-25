@@ -10,6 +10,8 @@
   "rewrites": [
     { "source": "/api/releases/:file*", "destination": "/api/releases?file=:file*" },
     { "source": "/admin", "destination": "/index.html" },
+    { "source": "/privacy", "destination": "/index.html" },
+    { "source": "/terms", "destination": "/index.html" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

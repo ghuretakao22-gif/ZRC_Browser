@@ -103,6 +103,10 @@ export async function saveControlStateToGitHub(nextState) {
   return await res.json();
 }
 
+const DEFAULT_WIN_SHA256 =
+  (process.env.WINDOWS_INSTALLER_SHA256 || '').trim() ||
+  'df680728975b544c30ffc336060ecacb24bba206519f5d8916ff02b3b5994ac5';
+
 export async function fetchLatestReleaseMeta() {
   const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
   try {
@@ -113,13 +117,18 @@ export async function fetchLatestReleaseMeta() {
       const winAsset = assets.find((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe'));
       const macAsset = assets.find((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.dmg'));
       const ver = String(rel.tag_name || '1.7.0').replace(/^v/i, '');
+      const assetDigest =
+        winAsset && typeof winAsset.digest === 'string'
+          ? winAsset.digest.replace(/^sha256:/i, '').trim()
+          : '';
       return {
         latestVersion: ver,
         releaseDate: rel.published_at || new Date().toISOString(),
-        fileSizeWin: winAsset ? winAsset.size : 105004236,
+        fileSizeWin: winAsset ? winAsset.size : 105105416,
+        fileSha256Win: assetDigest || DEFAULT_WIN_SHA256,
         downloadUrlWin:
           winAsset?.browser_download_url ||
-          `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest/download/ZRC%20Browser%20Setup%20${ver}.exe`,
+          `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest/download/ZRC.Browser.Setup.${ver}.exe`,
         downloadUrlMac: macAsset ? macAsset.browser_download_url : null,
         releaseReady: Boolean(winAsset),
       };
@@ -129,9 +138,10 @@ export async function fetchLatestReleaseMeta() {
   }
   return {
     latestVersion: '1.7.0',
-    releaseDate: '2026-12-25T08:30:00.000Z',
-    fileSizeWin: 105004236,
-    downloadUrlWin: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest/download/ZRC%20Browser%20Setup%201.7.0.exe`,
+    releaseDate: '2026-12-25T09:30:42Z',
+    fileSizeWin: 105105416,
+    fileSha256Win: DEFAULT_WIN_SHA256,
+    downloadUrlWin: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest/download/ZRC.Browser.Setup.1.7.0.exe`,
     downloadUrlMac: null,
     releaseReady: false,
   };

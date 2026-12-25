@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { LandingPage } from './pages/LandingPage';
 import { AdminPage } from './pages/AdminPage';
+import { PrivacyPage } from './pages/PrivacyPage';
+import { TermsPage } from './pages/TermsPage';
 
 export interface PublicStatusPayload {
   appEnabled: boolean;
@@ -11,6 +13,7 @@ export interface PublicStatusPayload {
   latestVersion: string;
   releaseDate: string;
   fileSizeWin: number;
+  fileSha256Win?: string;
   downloadUrlWin: string;
   downloadUrlMac: string | null;
   releaseReady: boolean;
@@ -23,15 +26,22 @@ export interface PublicStatusPayload {
   } | null;
 }
 
+type AppRoute = 'home' | 'admin' | 'privacy' | 'terms';
+
+function resolveRoute(pathname: string): AppRoute {
+  if (pathname.startsWith('/admin')) return 'admin';
+  if (pathname.startsWith('/privacy')) return 'privacy';
+  if (pathname.startsWith('/terms')) return 'terms';
+  return 'home';
+}
+
 export default function App() {
-  const [route, setRoute] = useState<'home' | 'admin'>(() =>
-    window.location.pathname.startsWith('/admin') ? 'admin' : 'home'
-  );
+  const [route, setRoute] = useState<AppRoute>(() => resolveRoute(window.location.pathname));
   const [status, setStatus] = useState<PublicStatusPayload | null>(null);
 
   useEffect(() => {
     const onPop = () => {
-      setRoute(window.location.pathname.startsWith('/admin') ? 'admin' : 'home');
+      setRoute(resolveRoute(window.location.pathname));
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -46,16 +56,23 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  const navigate = (to: 'home' | 'admin') => {
-    const target = to === 'admin' ? '/admin' : '/';
+  const navigate = (to: AppRoute) => {
+    const target = to === 'home' ? '/' : `/${to}`;
     if (window.location.pathname !== target) {
       window.history.pushState({}, '', target);
     }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     setRoute(to);
   };
 
   if (route === 'admin') {
     return <AdminPage onBack={() => navigate('home')} />;
   }
-  return <LandingPage status={status} onOpenAdmin={() => navigate('admin')} />;
+  if (route === 'privacy') {
+    return <PrivacyPage onBack={() => navigate('home')} />;
+  }
+  if (route === 'terms') {
+    return <TermsPage onBack={() => navigate('home')} />;
+  }
+  return <LandingPage status={status} onNavigate={navigate} />;
 }

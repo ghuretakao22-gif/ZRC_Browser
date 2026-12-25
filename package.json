@@ -100,6 +100,15 @@
         }
       ]
     },
+    "appx": {
+      "applicationId": "ZRCBrowser",
+      "identityName": "ZRCBrowser.ZRCBrowser",
+      "publisherDisplayName": "ZRC Team",
+      "languages": [
+        "en-US"
+      ],
+      "artifactName": "ZRC Browser-${version}-${arch}.${ext}"
+    },
     "mac": {
       "icon": "build/icon.png",
       "category": "public.app-category.productivity",
