@@ -38,11 +38,15 @@ jobs:
 
       - name: Commit updated intelligence feed
         run: |
+          cp automation/daily-intel/daily-intel.json web-portal/data/daily-intel.json
           git config user.name "zrc-intel-bot"
           git config user.email "bot@coremail.shop"
-          git add automation/daily-intel/daily-intel.json build/daily-intel.json
-          git diff --cached --quiet || git commit -m "chore(intel): update daily-intel $(date -u +%Y.%m.%d)"
-          git push
+          git add automation/daily-intel/daily-intel.json build/daily-intel.json web-portal/data/daily-intel.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(intel): update daily-intel $(date -u +%Y.%m.%d)"
+            git pull --rebase origin main
+            git push
+          fi
 
       - name: Upload daily-intel artifact
         uses: actions/upload-artifact@v4
