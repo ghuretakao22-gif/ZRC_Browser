@@ -1,0 +1,52 @@
+name: ZRC Browser Daily Fingerprint Intelligence
+
+on:
+  schedule:
+    # Runs automatically every day at 00:00 UTC (06:00 AM BD)
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-daily-intel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Generate & verify daily-intel.json
+        run: |
+          node automation/daily-intel/generate-daily-intel.mjs
+          node -e "
+            const fs = require('fs');
+            const crypto = require('crypto');
+            const doc = JSON.parse(fs.readFileSync('automation/daily-intel/daily-intel.json', 'utf8'));
+            const { sha256, ...body } = doc;
+            const actual = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex');
+            if (!sha256 || sha256 !== actual) throw new Error('SHA-256 mismatch');
+            if (!doc.chromeStable?.win64Url) throw new Error('Missing win64Url');
+            if (!Array.isArray(doc.devicePool) || doc.devicePool.length < 100) throw new Error('Invalid devicePool');
+            console.log('Verified daily-intel.json:', doc.dailyBuildId, doc.chromeStable.version, 'templates:', doc.devicePool.length);
+          "
+
+      - name: Commit updated intelligence feed
+        run: |
+          git config user.name "zrc-intel-bot"
+          git config user.email "bot@coremail.shop"
+          git add automation/daily-intel/daily-intel.json build/daily-intel.json
+          git diff --cached --quiet || git commit -m "chore(intel): update daily-intel $(date -u +%Y.%m.%d)"
+          git push
+
+      - name: Upload daily-intel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zrc-daily-intel
+          path: automation/daily-intel/daily-intel.json
+          retention-days: 30

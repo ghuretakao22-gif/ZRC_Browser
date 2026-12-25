@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/**/*.mjs": {
+      "includeFiles": "{data/daily-intel.json,control-state.json}"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/releases/:file*", "destination": "/api/releases?file=:file*" },
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}

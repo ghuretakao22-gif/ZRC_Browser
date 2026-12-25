@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-electron/
+release/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+web-portal/.next/
+web-portal/node_modules/
+web-portal/.vercel/
+.vercel/

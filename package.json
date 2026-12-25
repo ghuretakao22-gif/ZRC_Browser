@@ -1,0 +1,128 @@
+{
+  "name": "zrc-browser",
+  "version": "1.7.0",
+  "description": "ZRC Browser - Local Anti-Detect Multi-Profile Browser",
+  "main": "dist-electron/main.js",
+  "author": "ZRC Team",
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "dev:vite": "vite --port 5173 --strictPort",
+    "dev:electron": "tsc -p tsconfig.electron.json && wait-on http://127.0.0.1:5173 && electron .",
+    "dev": "concurrently -k \"npm run dev:vite\" \"npm run dev:electron\"",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "vite build",
+    "build": "npm run build:electron && npm run build:renderer",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win nsis --x64",
+    "dist:release": "npm run build && electron-builder --win nsis --x64 --publish never && node scripts/prepareDeployBundle.mjs",
+    "postinstall:electron": "cd node_modules/better-sqlite3 && npx prebuild-install --runtime electron --target 42.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "electron": "42.3.0",
+    "electron-builder": "^26.18.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "wait-on": "^9.5.1"
+  },
+  "dependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "@types/archiver": "^8.0.0",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/ws": "^8.18.2",
+    "adm-zip": "^0.6.1",
+    "archiver": "^8.0.0",
+    "better-sqlite3": "12.11.1",
+    "electron-updater": "^6.8.11",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  },
+  "build": {
+    "appId": "shop.coremail.zrcbrowser",
+    "productName": "ZRC Browser",
+    "asar": true,
+    "compression": "maximum",
+    "afterPack": "scripts/afterPack.js",
+    "npmRebuild": false,
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://coremail.shop/api/releases/"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "build/icon.ico",
+      "build/icon.png",
+      "build/profile-icon.ico",
+      "package.json",
+      "!**/*.ts",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "build/profile-icon.ico",
+        "to": "profile-icon.ico"
+      },
+      {
+        "from": "build/daily-intel.json",
+        "to": "daily-intel.json"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/better-sqlite3/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "artifactName": "ZRC Browser-${version}-universal.${ext}"
+    },
+    "nsis": {
+      "guid": "e4b9d1c2-8a7f-4e3b-9c2d-5f6a7b8c9d0e",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "differentialPackage": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "artifactName": "ZRC Browser Setup ${version}.${ext}"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="shieldBase" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="50%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#060A13" />
+    </linearGradient>
+    <linearGradient id="shieldRimGold" x1="12" y1="6" x2="116" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="50%" stop-color="#D4AF37" />
+      <stop offset="100%" stop-color="#9A6E14" />
+    </linearGradient>
+    <linearGradient id="ribbonTop" x1="30" y1="34" x2="96" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF5" />
+      <stop offset="55%" stop-color="#FDE68A" />
+      <stop offset="100%" stop-color="#E2B94B" />
+    </linearGradient>
+    <linearGradient id="ribbonBottom" x1="32" y1="54" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2D06B" />
+      <stop offset="60%" stop-color="#D4AF37" />
+      <stop offset="100%" stop-color="#A8781A" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M64 6L114 23C117.5 24.2 120 27.5 120 31.2V65C120 95.5 94.5 113.5 64 122C33.5 113.5 8 95.5 8 65V31.2C8 27.5 10.5 24.2 14 23L64 6Z"
+    fill="url(#shieldBase)"
+    stroke="url(#shieldRimGold)"
+    stroke-width="4.5"
+  />
+  <!-- Top & upper diagonal facet (Pearl + Champagne Gold) -->
+  <path d="M34 36H94L85 50H34V36Z" fill="url(#ribbonTop)" />
+  <path d="M72 48H94L55 88L33 88L72 48Z" fill="url(#ribbonTop)" />
+  <!-- Bottom bar facet (Royal Gold) -->
+  <path d="M43 78H94V92H34L43 78Z" fill="url(#ribbonBottom)" />
+</svg>
