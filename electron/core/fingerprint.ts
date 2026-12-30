@@ -11,6 +11,38 @@ interface GpuPair {
 }
 
 let cachedHostGpu: GpuPair | null | undefined = undefined;
+let cachedHostScreen: { w: number; h: number; availW: number; availH: number; dpr: number } | null | undefined =
+  undefined;
+
+export function detectHostWindowsScreen(): { w: number; h: number; availW: number; availH: number; dpr: number } | null {
+  if (cachedHostScreen !== undefined) return cachedHostScreen;
+  if (process.platform !== 'win32') {
+    cachedHostScreen = null;
+    return null;
+  }
+  try {
+    const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+    const psFull = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const out = execFileSync(
+      fs.existsSync(psFull) ? psFull : 'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms; $s=[System.Windows.Forms.Screen]::PrimaryScreen; Write-Output ($s.Bounds.Width.ToString()+','+$s.Bounds.Height.ToString()+','+$s.WorkingArea.Width.ToString()+','+$s.WorkingArea.Height.ToString())",
+      ],
+      { encoding: 'utf8', timeout: 3000, windowsHide: true }
+    ).trim();
+    const parts = out.split(',').map((n) => Number(n.trim()));
+    if (parts.length === 4 && parts.every((n) => Number.isFinite(n) && n > 200)) {
+      cachedHostScreen = { w: parts[0], h: parts[1], availW: parts[2], availH: parts[3], dpr: 1 };
+      return cachedHostScreen;
+    }
+  } catch {
+    // fallback cleanly
+  }
+  cachedHostScreen = null;
+  return null;
+}
 
 export function detectHostWindowsGpu(): GpuPair | null {
   if (cachedHostGpu !== undefined) return cachedHostGpu;
@@ -137,18 +169,22 @@ export function generateFingerprint(
   const gpuMode: GpuMode = overrides?.gpuMode ?? 'real_hardware';
   const realGpu =
     devicePreset === 'windows_desktop' && gpuMode === 'real_hardware' ? detectHostWindowsGpu() : null;
+  const realScreen =
+    devicePreset === 'windows_desktop' && gpuMode === 'real_hardware' ? detectHostWindowsScreen() : null;
 
   const pool = overrides?.useDailyPool !== false ? activeDailyIntel?.devicePool : undefined;
   const tpl = pool && pool.length > 0 ? pool[bytes.readUInt16BE(4) % pool.length] : null;
 
   const major = chromeMajor > 0 ? chromeMajor : activeDailyIntel?.chromeStable?.majorVersion || 134;
 
-  let res = tpl
-    ? { w: tpl.screenWidth, h: tpl.screenHeight, availW: tpl.availWidth, availH: tpl.availHeight, dpr: tpl.devicePixelRatio }
-    : (() => {
-        const picked = pick(DESKTOP_RESOLUTIONS, bytes[4]);
-        return { w: picked.w, h: picked.h, availW: picked.w, availH: picked.h - 40, dpr: picked.dpr };
-      })();
+  let res = realScreen
+    ? realScreen
+    : tpl
+      ? { w: tpl.screenWidth, h: tpl.screenHeight, availW: tpl.availWidth, availH: tpl.availHeight, dpr: tpl.devicePixelRatio }
+      : (() => {
+          const picked = pick(DESKTOP_RESOLUTIONS, bytes[4]);
+          return { w: picked.w, h: picked.h, availW: picked.w, availH: picked.h - 40, dpr: picked.dpr };
+        })();
 
   let gpu =
     realGpu ??

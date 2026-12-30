@@ -35,7 +35,7 @@ export function AdminPage({ onBack }: AdminPageProps) {
   const [state, setState] = useState<AdminState>({
     appEnabled: true,
     lockMessage: 'Service temporarily paused by administrator.',
-    minVersion: '1.7.0',
+    minVersion: '1.8.0',
     notice: '',
     requireAccessKey: false,
     accessKeys: [],

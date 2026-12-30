@@ -250,7 +250,8 @@ export type AutoSyncStage =
   | 'updating_core'
   | 'core_pending_swap'
   | 'up_to_date'
-  | 'offline';
+  | 'offline'
+  | 'error';
 
 export interface AutoSyncStatus {
   stage: AutoSyncStage;

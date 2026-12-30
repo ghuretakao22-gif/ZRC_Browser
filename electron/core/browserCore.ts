@@ -157,7 +157,7 @@ function fetchJson(url: string, timeoutMs = 15000): Promise<unknown> {
     const client = url.startsWith('https:') ? https : http;
     const req = client.get(
       url,
-      { headers: { 'User-Agent': 'ZRC-Login/1.0' }, timeout: timeoutMs },
+      { headers: { 'User-Agent': 'ZRC-Browser/1.8' }, timeout: timeoutMs },
       (res) => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
@@ -193,7 +193,7 @@ function downloadFileWithProgress(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const client = url.startsWith('https:') ? https : http;
-    const req = client.get(url, { headers: { 'User-Agent': 'ZRC-Login/1.0' }, timeout: 60000 }, (res) => {
+    const req = client.get(url, { headers: { 'User-Agent': 'ZRC-Browser/1.8' }, timeout: 60000 }, (res) => {
       if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
         if (redirectsLeft <= 0) {

@@ -151,6 +151,68 @@ function buildCoreHelpersSource(): string {
       return { brand, version };
     }
 
+    function resolvePresetChMeta(fp) {
+      const preset = fp.devicePreset || 'windows_desktop';
+      if (preset === 'macos_desktop') {
+        return {
+          mobile: false,
+          platform: 'macOS',
+          platformVersion: '14.5.0',
+          architecture: 'arm',
+          bitness: '64',
+          model: '',
+          wow64: false,
+          formFactors: ['Desktop'],
+        };
+      }
+      if (preset === 'android_mobile') {
+        return {
+          mobile: true,
+          platform: 'Android',
+          platformVersion: '14.0.0',
+          architecture: 'arm',
+          bitness: '64',
+          model: 'Pixel 8',
+          wow64: false,
+          formFactors: ['Mobile'],
+        };
+      }
+      if (preset === 'iphone_ios') {
+        return {
+          mobile: true,
+          platform: 'iOS',
+          platformVersion: '17.5.0',
+          architecture: 'arm',
+          bitness: '64',
+          model: 'iPhone',
+          wow64: false,
+          formFactors: ['Mobile'],
+        };
+      }
+      if (preset === 'ipad_tablet') {
+        return {
+          mobile: false,
+          platform: 'iPadOS',
+          platformVersion: '17.5.0',
+          architecture: 'arm',
+          bitness: '64',
+          model: 'iPad',
+          wow64: false,
+          formFactors: ['Tablet'],
+        };
+      }
+      return {
+        mobile: false,
+        platform: 'Windows',
+        platformVersion: fp.osVersion === '11.0' ? '15.0.0' : '10.0.0',
+        architecture: 'x86',
+        bitness: '64',
+        model: '',
+        wow64: false,
+        formFactors: ['Desktop'],
+      };
+    }
+
     function buildUaData(fp, origUaData) {
       const majorNum = Number(fp.chromeMajor || 134);
       const major = String(majorNum);
@@ -158,8 +220,9 @@ function buildCoreHelpersSource(): string {
         ? fp.chromeFullVersion
         : (major + '.0.0.0');
       const grease = getGreaseBrandForMajor(majorNum);
+      const chMeta = resolvePresetChMeta(fp);
 
-      // Always emit authentic 3-brand desktop Google Chrome order matching HTTP Sec-CH-UA
+      // Always emit authentic 3-brand Google Chrome order matching HTTP Sec-CH-UA
       const brands = G.Object.freeze([
         G.Object.freeze({ brand: 'Google Chrome', version: major }),
         G.Object.freeze({ brand: 'Chromium', version: major }),
@@ -177,7 +240,7 @@ function buildCoreHelpersSource(): string {
       }, 'toJSON');
 
       const getHighEntropyValues = markNative(async function getHighEntropyValues(hints) {
-        let base = { brands, mobile: false, platform: 'Windows' };
+        let base = { brands, mobile: chMeta.mobile, platform: chMeta.platform };
         if (origUaData && typeof origUaData.getHighEntropyValues === 'function') {
           try {
             const nat = await origUaData.getHighEntropyValues(hints);
@@ -187,33 +250,25 @@ function buildCoreHelpersSource(): string {
           } catch {}
         }
         base.brands = brands;
-        base.mobile = false;
-        base.platform = 'Windows';
+        base.mobile = chMeta.mobile;
+        base.platform = chMeta.platform;
         if (G.Array.isArray(hints)) {
-          if (hints.includes('architecture')) {
-            base.architecture = (base.architecture && String(base.architecture).trim()) || 'x86';
-          }
-          if (hints.includes('bitness')) {
-            base.bitness = (base.bitness && String(base.bitness).trim()) || '64';
-          }
-          if (hints.includes('model') && base.model === undefined) base.model = '';
-          if (hints.includes('platformVersion')) {
-            base.platformVersion =
-              (base.platformVersion && String(base.platformVersion).trim()) ||
-              (fp.osVersion === '11.0' ? '15.0.0' : '10.0.0');
-          }
+          if (hints.includes('architecture')) base.architecture = chMeta.architecture;
+          if (hints.includes('bitness')) base.bitness = chMeta.bitness;
+          if (hints.includes('model')) base.model = chMeta.model;
+          if (hints.includes('platformVersion')) base.platformVersion = chMeta.platformVersion;
           if (hints.includes('uaFullVersion')) base.uaFullVersion = fullVer;
           if (hints.includes('fullVersionList')) base.fullVersionList = fullVersionList;
-          if (hints.includes('wow64') && base.wow64 === undefined) base.wow64 = false;
-          if (hints.includes('formFactors') && base.formFactors === undefined) base.formFactors = ['Desktop'];
+          if (hints.includes('wow64')) base.wow64 = chMeta.wow64;
+          if (hints.includes('formFactors')) base.formFactors = chMeta.formFactors;
         }
         return base;
       }, 'getHighEntropyValues');
 
       return {
         brands,
-        mobile: false,
-        platform: 'Windows',
+        mobile: chMeta.mobile,
+        platform: chMeta.platform,
         toJSON,
         getHighEntropyValues,
       };
@@ -249,9 +304,9 @@ function buildCoreHelpersSource(): string {
     }
 
     function patchWebGLProtos(fp) {
-      // Only spoof WebGL Vendor/Renderer when user explicitly chooses Custom Spoof;
-      // default 'real_hardware' preserves genuine ANGLE hardware GPU & shader limits.
-      if (fp.gpuMode !== 'custom_spoof') return;
+      // Only spoof WebGL Vendor/Renderer when user explicitly chooses Custom Spoof or a non-Windows device preset;
+      // default 'real_hardware' on windows_desktop preserves genuine ANGLE hardware GPU & shader limits.
+      if (fp.gpuMode !== 'custom_spoof' && (!fp.devicePreset || fp.devicePreset === 'windows_desktop')) return;
       const patchWebGL = (proto) => {
         if (!proto) return;
         const origGetParameter = proto.getParameter;
@@ -263,6 +318,71 @@ function buildCoreHelpersSource(): string {
       };
       if (typeof G.WebGLRenderingContext !== 'undefined') patchWebGL(G.WebGLRenderingContext.prototype);
       if (typeof G.WebGL2RenderingContext !== 'undefined') patchWebGL(G.WebGL2RenderingContext.prototype);
+    }
+
+    function deriveCoherentWebGpuInfo(fp) {
+      const vendorRaw = String(fp.webglVendor || '').toLowerCase();
+      const rendRaw = String(fp.webglRenderer || '').toLowerCase();
+      const preset = fp.devicePreset || 'windows_desktop';
+      if (preset === 'macos_desktop' || preset === 'iphone_ios' || preset === 'ipad_tablet' || vendorRaw.includes('apple')) {
+        return { vendor: 'apple', architecture: 'common-3', device: '', description: '' };
+      }
+      if (vendorRaw.includes('qualcomm') || rendRaw.includes('adreno')) {
+        return { vendor: 'qualcomm', architecture: 'adreno-7xx', device: '', description: '' };
+      }
+      if (vendorRaw.includes('intel') || rendRaw.includes('intel')) {
+        return { vendor: 'intel', architecture: 'gen-12lp', device: '', description: '' };
+      }
+      if (vendorRaw.includes('amd') || rendRaw.includes('radeon')) {
+        return { vendor: 'amd', architecture: 'rdna-2', device: '', description: '' };
+      }
+      let arch = 'ampere';
+      if (rendRaw.includes('gt 710') || rendRaw.includes('kepler')) arch = 'kepler';
+      else if (rendRaw.includes('gtx 16') || rendRaw.includes('turing')) arch = 'turing';
+      else if (rendRaw.includes('rtx 40') || rendRaw.includes('ada')) arch = 'ada-lovelace';
+      return { vendor: 'nvidia', architecture: arch, device: '', description: '' };
+    }
+
+    function patchWebGPU(fp) {
+      try {
+        if (typeof G.GPU === 'undefined' || !G.GPU.prototype || typeof G.GPU.prototype.requestAdapter !== 'function') {
+          return;
+        }
+        const needSpoof = fp.gpuMode === 'custom_spoof' || (fp.devicePreset && fp.devicePreset !== 'windows_desktop');
+        if (!needSpoof) return;
+        const targetInfo = deriveCoherentWebGpuInfo(fp);
+        const origRequestAdapter = G.GPU.prototype.requestAdapter;
+        const wrappedRequestAdapter = markNative(async function requestAdapter(options) {
+          if (!this || !(this instanceof G.GPU)) {
+            throwNativeClean(G.TypeError, 'Illegal invocation', wrappedRequestAdapter);
+          }
+          const adapter = await origRequestAdapter.call(this, options);
+          if (!adapter) return adapter;
+          const frozenInfo = G.Object.freeze({
+            vendor: targetInfo.vendor,
+            architecture: targetInfo.architecture,
+            device: targetInfo.device,
+            description: targetInfo.description,
+          });
+          try {
+            G.Object.defineProperty(adapter, 'info', {
+              get: markNative(function info() { return frozenInfo; }, 'get info'),
+              configurable: true,
+              enumerable: true,
+            });
+          } catch {}
+          if (typeof adapter.requestAdapterInfo === 'function') {
+            try {
+              G.Object.defineProperty(adapter, 'requestAdapterInfo', {
+                value: markNative(async function requestAdapterInfo() { return frozenInfo; }, 'requestAdapterInfo'),
+                configurable: true,
+              });
+            } catch {}
+          }
+          return adapter;
+        }, 'requestAdapter');
+        G.GPU.prototype.requestAdapter = wrappedRequestAdapter;
+      } catch {}
     }
 
     function patchOffscreenCanvas(fp) {
@@ -739,7 +859,7 @@ function buildCoreHelpersSource(): string {
       G.Intl.DateTimeFormat = WrappedDTF;
     }
 
-    return { createRng, installErrorStackSanitizer, throwNativeClean, defineCheckedGetter, getGreaseBrandForMajor, buildUaData, applyCanvasNoise, patchWebGLProtos, patchOffscreenCanvas, patchTimezoneAndIntl };
+    return { createRng, installErrorStackSanitizer, throwNativeClean, defineCheckedGetter, getGreaseBrandForMajor, buildUaData, applyCanvasNoise, patchWebGLProtos, patchWebGPU, patchOffscreenCanvas, patchTimezoneAndIntl };
   }
 `;
 }
@@ -780,8 +900,8 @@ function buildWorkerPreludeSource(payloadJson: string): string {
       H.defineCheckedGetter(wnProto, WorkerNavigator, 'hardwareConcurrency', FP.hardwareConcurrency, 'get hardwareConcurrency', false, wNav);
       H.defineCheckedGetter(wnProto, WorkerNavigator, 'deviceMemory', FP.deviceMemory, 'get deviceMemory', false, wNav);
       H.defineCheckedGetter(wnProto, WorkerNavigator, 'platform', FP.platform, 'get platform', true, wNav);
-      H.defineCheckedGetter(wnProto, WorkerNavigator, 'languages', Object.freeze([...FP.languages]), 'get languages', true, wNav);
-      H.defineCheckedGetter(wnProto, WorkerNavigator, 'language', FP.languages[0] || 'en-US', 'get language', true, wNav);
+      H.defineCheckedGetter(wnProto, WorkerNavigator, 'languages', Object.freeze([...(FP.languages || ['en-US', 'en'])]), 'get languages', true, wNav);
+      H.defineCheckedGetter(wnProto, WorkerNavigator, 'language', (FP.languages && FP.languages[0]) || FP.locale || 'en-US', 'get language', true, wNav);
       H.defineCheckedGetter(wnProto, WorkerNavigator, 'userAgentData', H.buildUaData(FP, origWorkerUaData), 'get userAgentData', false, wNav);
     }
   } catch {}
@@ -789,7 +909,21 @@ function buildWorkerPreludeSource(payloadJson: string): string {
   H.patchTimezoneAndIntl(FP);
   H.patchOffscreenCanvas(FP);
   H.patchWebGLProtos(FP);
+  H.patchWebGPU(FP);
 })();`;
+}
+
+export function buildWorkerPreludeScript(config: StealthExtensionConfig): string {
+  const resolvedLocale = resolveLocaleProfileFromCountry(config.countryCode, config.fingerprint.timezone);
+  const windowsVoices = config.windowsVoices && config.windowsVoices.length > 0
+    ? config.windowsVoices
+    : resolvedLocale.windowsVoices;
+  const payload = JSON.stringify({
+    fp: config.fingerprint,
+    webrtcMode: config.webrtcMode,
+    voices: windowsVoices,
+  });
+  return buildWorkerPreludeSource(payload);
 }
 
 export function buildStealthScript(config: StealthExtensionConfig): string {
@@ -956,6 +1090,56 @@ export function buildStealthScript(config: StealthExtensionConfig): string {
       H.defineCheckedGetter(W, W.Window || null, 'devicePixelRatio', FP.devicePixelRatio, 'get devicePixelRatio', false, W);
     }
 
+    // 3b. CSS matchMedia (device-width / device-height) strict parity with screen dimensions
+    try {
+      if (typeof W.matchMedia === 'function') {
+        const origMatchMedia = W.matchMedia;
+        const evalDeviceQueries = (qStr) => {
+          const re = /\\(\\s*(min-device-width|max-device-width|device-width|min-device-height|max-device-height|device-height)\\s*:\\s*(\\d+(?:\\.\\d+)?)px\\s*\\)/gi;
+          let matchedAny = false;
+          let allPass = true;
+          let m;
+          while ((m = re.exec(qStr)) !== null) {
+            matchedAny = true;
+            const feat = m[1].toLowerCase();
+            const val = Number(m[2]);
+            const sw = Number(FP.screenWidth || 1920);
+            const sh = Number(FP.screenHeight || 1080);
+            if (feat === 'device-width' && sw !== val) allPass = false;
+            else if (feat === 'min-device-width' && sw < val) allPass = false;
+            else if (feat === 'max-device-width' && sw > val) allPass = false;
+            else if (feat === 'device-height' && sh !== val) allPass = false;
+            else if (feat === 'min-device-height' && sh < val) allPass = false;
+            else if (feat === 'max-device-height' && sh > val) allPass = false;
+          }
+          return matchedAny ? allPass : null;
+        };
+        W.matchMedia = markNativeFor(function matchMedia(query) {
+          const mql = origMatchMedia.call(this, query);
+          const qStr = String(query || '');
+          const override = evalDeviceQueries(qStr);
+          if (override === null || qStr.includes(',')) return mql;
+          try {
+            const wrapped = W.Object.create(W.MediaQueryList ? W.MediaQueryList.prototype : mql);
+            W.Object.defineProperty(wrapped, 'matches', { get: markNativeFor(function matches() { return override; }, 'get matches'), enumerable: true });
+            W.Object.defineProperty(wrapped, 'media', { get: markNativeFor(function media() { return mql.media; }, 'get media'), enumerable: true });
+            W.Object.defineProperty(wrapped, 'onchange', {
+              get() { return mql.onchange; },
+              set(fn) { mql.onchange = fn; },
+              enumerable: true,
+            });
+            wrapped.addEventListener = (...a) => mql.addEventListener(...a);
+            wrapped.removeEventListener = (...a) => mql.removeEventListener(...a);
+            wrapped.addListener = (...a) => mql.addListener(...a);
+            wrapped.removeListener = (...a) => mql.removeListener(...a);
+            return wrapped;
+          } catch {
+            return mql;
+          }
+        }, 'matchMedia');
+      }
+    } catch {}
+
     // 4. Subtle non-poisoning Canvas & OffscreenCanvas Noise (ClientRects untouched!)
     try {
       const origGetImageData = W.CanvasRenderingContext2D.prototype.getImageData;
@@ -1015,9 +1199,10 @@ export function buildStealthScript(config: StealthExtensionConfig): string {
 
     H.patchOffscreenCanvas(FP);
 
-    // 5. WebGL Vendor/Renderer
+    // 5. WebGL & WebGPU Vendor/Renderer Parity
     try {
       H.patchWebGLProtos(FP);
+      H.patchWebGPU(FP);
     } catch {}
 
     // 6. AudioContext deterministic & idempotent noise (no double-mutation on repeated getChannelData)
@@ -1421,9 +1606,40 @@ function buildLocatorBackgroundScript(cfg: SyncLocatorConfig, fp?: FingerprintCo
       : `${majorNum}.0.0.0`;
   const grease = deriveGreaseBrandForMajor(majorNum);
   const fullVersionListHeader = `"Google Chrome";v="${fullVer}", "Chromium";v="${fullVer}", "${grease.brand}";v="${grease.version}.0.0.0"`;
+  const preset = fp?.devicePreset ?? 'windows_desktop';
+  const chHintsByLowerHeader: Record<string, string> = {
+    'sec-ch-ua-full-version-list': fullVersionListHeader,
+    'sec-ch-ua-platform-version':
+      preset === 'macos_desktop'
+        ? '"14.5.0"'
+        : preset === 'android_mobile'
+          ? '"14.0.0"'
+          : preset === 'iphone_ios' || preset === 'ipad_tablet'
+            ? '"17.5.0"'
+            : fp?.osVersion === '11.0'
+              ? '"15.0.0"'
+              : '"10.0.0"',
+    'sec-ch-ua-arch': preset === 'windows_desktop' ? '"x86"' : '"arm"',
+    'sec-ch-ua-bitness': '"64"',
+    'sec-ch-ua-model':
+      preset === 'android_mobile'
+        ? '"Pixel 8"'
+        : preset === 'iphone_ios'
+          ? '"iPhone"'
+          : preset === 'ipad_tablet'
+            ? '"iPad"'
+            : '""',
+    'sec-ch-ua-wow64': '?0',
+    'sec-ch-ua-form-factors':
+      preset === 'android_mobile' || preset === 'iphone_ios'
+        ? '"Mobile"'
+        : preset === 'ipad_tablet'
+          ? '"Tablet"'
+          : '"Desktop"',
+  };
 
   return `// ZRC Smart Lock isolated Service Worker relay (immune to page Mixed Content / PNA / CSP)
-const CFG = ${JSON.stringify({ port: cfg.port, token: cfg.token, profileId: cfg.profileId, fullVersionList: fullVersionListHeader })};
+const CFG = ${JSON.stringify({ port: cfg.port, token: cfg.token, profileId: cfg.profileId, fullVersionList: fullVersionListHeader, chHints: chHintsByLowerHeader })};
 let ws = null;
 let syncActive = false;
 let syncRole = 'idle';
@@ -1711,9 +1927,26 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 const acceptedChOrigins = new Set();
 function installAcceptChSessionRule(origin, acceptChLower) {
   if (!chrome.declarativeNetRequest || !chrome.declarativeNetRequest.updateSessionRules) return;
-  if (acceptedChOrigins.has(origin)) return;
-  if (!acceptChLower.includes('sec-ch-ua-full-version-list')) return;
-  acceptedChOrigins.add(origin);
+  const requested = acceptChLower.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const headersToSet = [];
+  for (const key of requested) {
+    if (Object.prototype.hasOwnProperty.call(CFG.chHints, key)) {
+      const hdrName = key
+        .replace(/^sec-ch-ua/, 'Sec-CH-UA')
+        .replace(/-full-version-list/i, '-Full-Version-List')
+        .replace(/-platform-version/i, '-Platform-Version')
+        .replace(/-arch/i, '-Arch')
+        .replace(/-bitness/i, '-Bitness')
+        .replace(/-model/i, '-Model')
+        .replace(/-wow64/i, '-WoW64')
+        .replace(/-form-factors/i, '-Form-Factors');
+      headersToSet.push({ header: hdrName, operation: 'set', value: CFG.chHints[key] });
+    }
+  }
+  if (headersToSet.length === 0) return;
+  const cacheKey = origin + '|' + requested.sort().join(',');
+  if (acceptedChOrigins.has(cacheKey)) return;
+  acceptedChOrigins.add(cacheKey);
   let h = 0;
   for (let i = 0; i < origin.length; i++) h = ((h * 31) + origin.charCodeAt(i)) | 0;
   const ruleId = 10000 + (Math.abs(h) % 900000);
@@ -1725,9 +1958,7 @@ function installAcceptChSessionRule(origin, acceptChLower) {
         priority: 5,
         action: {
           type: 'modifyHeaders',
-          requestHeaders: [
-            { header: 'Sec-CH-UA-Full-Version-List', operation: 'set', value: CFG.fullVersionList },
-          ],
+          requestHeaders: headersToSet,
         },
         condition: {
           urlFilter: origin + '/*',
@@ -1754,7 +1985,7 @@ try {
         const origin = new URL(details.url).origin;
         if (origin && origin !== 'null') installAcceptChSessionRule(origin, acceptCh);
       } catch {}
-    }, { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] }, ['responseHeaders']);
+    }, { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] }, ['responseHeaders', 'extraHeaders']);
   }
 } catch {}
 
@@ -1798,14 +2029,6 @@ function buildLocatorContentScript(): string {
           syncActive = !!msg.active;
           syncRole = msg.role || 'idle';
           autoMaster = msg.autoMaster !== false;
-        } else if (msg.type === 'apply_scroll' && msg.payload) {
-          if (syncActive && syncRole === 'follower' && window === window.top) {
-            applyFollowerScroll(msg.payload);
-          }
-        } else if (msg.type === 'apply_input' && msg.payload) {
-          if (syncActive && syncRole === 'follower' && window === window.top) {
-            applyFollowerInput(msg.payload);
-          }
         } else if (msg.type === 'apply_focus' && msg.payload) {
           if (syncActive && syncRole === 'follower' && window === window.top) {
             applyFollowerFocus(msg.payload);
@@ -2138,38 +2361,10 @@ function buildLocatorContentScript(): string {
   window.addEventListener('pointerdown', onMasterPointerDown, { capture: true, passive: true });
   window.addEventListener('mousedown', onMasterPointerDown, { capture: true, passive: true });
 
-  // ---- MASTER 1:1 SCROLL CAPTURE ----
-  window.addEventListener('scroll', (ev) => {
-    if (!syncActive || syncRole !== 'master') return;
-    if (Date.now() < ignoreScrollUntil) return;
-    pendingScrollTarget = ev.target || document;
-    if (scrollRafScheduled) return;
-    scrollRafScheduled = true;
-    requestAnimationFrame(() => {
-      scrollRafScheduled = false;
-      if (!syncActive || syncRole !== 'master') return;
-      const t = pendingScrollTarget;
-      pendingScrollTarget = null;
-      const rootEl = document.scrollingElement || document.documentElement;
-      const isRoot = !t || t === document || t === document.documentElement || t === document.body || t === rootEl;
-      const el = isRoot ? rootEl : t;
-      if (!el || typeof el.scrollTop !== 'number') return;
-      const maxY = Math.max(0, (el.scrollHeight || 0) - (el.clientHeight || 0));
-      const maxX = Math.max(0, (el.scrollWidth || 0) - (el.clientWidth || 0));
-      const payload = {
-        isRoot,
-        frameUrlPath: window === window.top ? '__top__' : (location.pathname + location.search),
-        containerSig: isRoot ? null : buildSignature(el),
-        scrollTop: el.scrollTop,
-        scrollLeft: el.scrollLeft || 0,
-        scrollRatioY: maxY > 0 ? el.scrollTop / maxY : 0,
-        scrollRatioX: maxX > 0 ? (el.scrollLeft || 0) / maxX : 0,
-      };
-      postToBg({ type: 'master_scroll', payload });
-    });
-  }, { capture: true, passive: true });
+  // Note: Typing, Backspace, Paste, and Scrolling are dispatched natively via Win32 OS messages
+  // in ZrcWinSyncEngine so Follower DOM events carry isTrusted === true with zero synthetic InputEvents.
 
-  // ---- MASTER EDITABLE FOCUS & LIVE INPUT SYNC ----
+  // ---- MASTER EDITABLE FOCUS SYNC (no synthetic DOM value/InputEvent mutation) ----
   function isEditableElement(el) {
     if (!el || el.nodeType !== 1) return false;
     const tag = (el.tagName || '').toUpperCase();
@@ -2188,42 +2383,6 @@ function buildLocatorContentScript(): string {
     if (!isEditableElement(el)) return;
     postToBg({ type: 'master_focus', payload: { fieldSig: buildSignature(el) } });
   }, { capture: true, passive: true });
-
-  function emitInputSync(ev) {
-    if (!syncActive || syncRole !== 'master') return;
-    if (Date.now() < applyingInputUntil) return;
-    const el = ev.target;
-    if (!isEditableElement(el)) return;
-    const tag = (el.tagName || '').toUpperCase();
-    const t = tag === 'INPUT' ? (el.getAttribute('type') || 'text').toLowerCase() : '';
-    const isCheckable = tag === 'INPUT' && (t === 'checkbox' || t === 'radio');
-    const val = el.isContentEditable ? (el.innerText || '') : (el.value ?? '');
-    let selStart = null;
-    let selEnd = null;
-    try {
-      if (typeof el.selectionStart === 'number') {
-        selStart = el.selectionStart;
-        selEnd = el.selectionEnd;
-      }
-    } catch {}
-    postToBg({
-      type: 'master_input',
-      payload: {
-        fieldSig: buildSignature(el),
-        value: String(val),
-        isContentEditable: Boolean(el.isContentEditable),
-        isCheckable,
-        checked: isCheckable ? Boolean(el.checked) : false,
-        isSelect: tag === 'SELECT',
-        selectionStart: selStart,
-        selectionEnd: selEnd,
-        inputType: ev.inputType || 'insertText',
-      },
-    });
-  }
-
-  window.addEventListener('input', emitInputSync, { capture: true, passive: true });
-  window.addEventListener('change', emitInputSync, { capture: true, passive: true });
 
   function isVisibleElement(el, doc) {
     if (!el || !el.getBoundingClientRect) return null;
@@ -2499,34 +2658,6 @@ function buildLocatorContentScript(): string {
     };
   }
 
-  function applyFollowerScroll(payload) {
-    ignoreScrollUntil = Date.now() + 80;
-    let scroller = null;
-    if (payload.isRoot) {
-      scroller = document.scrollingElement || document.documentElement || document.body;
-    } else if (payload.containerSig) {
-      const { best, bestScore } = findBestElementInTree(payload.containerSig, 'div, section, main, article, ul, tbody, [style*="overflow"]');
-      if (best && bestScore >= 65) {
-        scroller = best.el;
-      }
-    }
-    if (!scroller) return;
-    const maxY = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
-    const maxX = Math.max(0, (scroller.scrollWidth || 0) - (scroller.clientWidth || 0));
-    let targetY = Number(payload.scrollTop || 0);
-    if (maxY < targetY - 8 && typeof payload.scrollRatioY === 'number') {
-      targetY = Math.round(payload.scrollRatioY * maxY);
-    }
-    let targetX = Number(payload.scrollLeft || 0);
-    if (maxX < targetX - 8 && typeof payload.scrollRatioX === 'number') {
-      targetX = Math.round(payload.scrollRatioX * maxX);
-    }
-    scroller.scrollTop = Math.max(0, Math.min(maxY, targetY));
-    if (typeof scroller.scrollLeft === 'number') {
-      scroller.scrollLeft = Math.max(0, Math.min(maxX, targetX));
-    }
-  }
-
   function findMatchedEditable(fieldSig) {
     if (!fieldSig) return null;
     const key = [fieldSig.id, fieldSig.name, fieldSig.placeholder, fieldSig.dataTestId, fieldSig.ariaLabel, fieldSig.tag].join('|');
@@ -2546,54 +2677,6 @@ function buildLocatorContentScript(): string {
     if (!el) return;
     applyingInputUntil = Date.now() + 50;
     try { el.focus({ preventScroll: true }); } catch { try { el.focus(); } catch {} }
-  }
-
-  function applyFollowerInput(payload) {
-    const el = findMatchedEditable(payload.fieldSig);
-    if (!el) return;
-    applyingInputUntil = Date.now() + 60;
-    try { el.focus({ preventScroll: true }); } catch { try { el.focus(); } catch {} }
-
-    if (payload.isContentEditable && el.isContentEditable) {
-      el.innerText = payload.value;
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: payload.inputType || 'insertText' }));
-      return;
-    }
-
-    if (payload.isCheckable && el instanceof HTMLInputElement) {
-      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked');
-      if (desc && desc.set) desc.set.call(el, Boolean(payload.checked));
-      else el.checked = Boolean(payload.checked);
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-      return;
-    }
-
-    if (payload.isSelect && el instanceof HTMLSelectElement) {
-      const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
-      if (desc && desc.set) desc.set.call(el, payload.value);
-      else el.value = payload.value;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-      return;
-    }
-
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-    if (desc && desc.set) {
-      desc.set.call(el, payload.value);
-    } else {
-      el.value = payload.value;
-    }
-
-    if (typeof payload.selectionStart === 'number' && typeof el.setSelectionRange === 'function') {
-      try {
-        el.setSelectionRange(payload.selectionStart, payload.selectionEnd ?? payload.selectionStart);
-      } catch {}
-    }
-
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: false, inputType: payload.inputType || 'insertText' }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

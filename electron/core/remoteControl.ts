@@ -20,7 +20,11 @@ interface RemoteStatusApiPayload {
   dailyIntelUrl?: string;
 }
 
-function fetchJson(url: string, timeoutMs = 8000): Promise<RemoteStatusApiPayload> {
+function fetchJson(
+  url: string,
+  timeoutMs = 8000,
+  extraHeaders: Record<string, string> = {}
+): Promise<RemoteStatusApiPayload> {
   return new Promise((resolve, reject) => {
     const client = url.startsWith('https:') ? https : http;
     const req = client.get(
@@ -29,6 +33,7 @@ function fetchJson(url: string, timeoutMs = 8000): Promise<RemoteStatusApiPayloa
         headers: {
           'User-Agent': `ZRC-Browser/${app.getVersion()}`,
           Accept: 'application/json',
+          ...extraHeaders,
         },
         timeout: timeoutMs,
       },
@@ -36,7 +41,7 @@ function fetchJson(url: string, timeoutMs = 8000): Promise<RemoteStatusApiPayloa
         const code = res.statusCode ?? 0;
         if (code >= 300 && code < 400 && res.headers.location) {
           res.resume();
-          fetchJson(res.headers.location, timeoutMs).then(resolve, reject);
+          fetchJson(res.headers.location, timeoutMs, extraHeaders).then(resolve, reject);
           return;
         }
         if (code < 200 || code >= 300) {
@@ -121,10 +126,9 @@ export class RemoteControlManager {
     const run = async (): Promise<RemoteControlState> => {
       const base = DEFAULT_REMOTE_STATUS_URL;
       const key = (explicitKey ?? this.getAccessKey() ?? '').trim();
-      const url = key ? `${base}?key=${encodeURIComponent(key)}` : base;
 
       try {
-        const data = await fetchJson(url, 8000);
+        const data = await fetchJson(base, 8000, key ? { 'x-access-key': key } : {});
         const appEnabled = data.appEnabled !== false;
         const requireAccessKey = Boolean(data.requireAccessKey);
         const accessKeyValid = requireAccessKey ? Boolean(data.accessKeyValid) : true;

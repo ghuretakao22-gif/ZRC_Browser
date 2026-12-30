@@ -54,8 +54,9 @@ export function Sidebar({
   autoSyncStatus,
   counts,
 }: SidebarProps) {
-  const versionText = `v${updaterState?.currentVersion ?? '1.5.0'}`;
+  const versionText = `v${updaterState?.currentVersion ?? '1.8.0'}`;
   const isUpdateReady = updaterState?.stage === 'downloaded';
+  const isUpdateError = updaterState?.stage === 'error';
   const isUpdateChecking =
     updaterState?.stage === 'checking' ||
     updaterState?.stage === 'downloading' ||
@@ -65,9 +66,11 @@ export function Sidebar({
     ? 'Update Ready'
     : isUpdateChecking
       ? 'Updating...'
-      : autoSyncStatus?.dailyBuildId
-        ? `Engine Live · ${autoSyncStatus.dailyBuildId}`
-        : "Engine Live · Today's Build";
+      : isUpdateError
+        ? 'Update Check Failed'
+        : autoSyncStatus?.dailyBuildId
+          ? `Engine Live · ${autoSyncStatus.dailyBuildId}`
+          : "Engine Live · Today's Build";
 
   return (
     <aside

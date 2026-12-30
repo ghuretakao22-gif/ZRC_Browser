@@ -196,14 +196,15 @@ public static class ZrcWinSyncEngine {
     private static readonly object _moveLock = new object();
     private static volatile bool _hooksRunning = false;
     private static volatile bool _paused = false;
-    private static volatile bool _humanize = false;
+    private static volatile bool _humanize = true;
     private static volatile bool _smartTarget = true;
     private static volatile bool _autoMaster = true;
-    private static volatile int _minDelayMs = 15;
-    private static volatile int _maxDelayMs = 45;
+    private static volatile int _minDelayMs = 45;
+    private static volatile int _maxDelayMs = 165;
     private static volatile int _jitterPx = 1;
     private static volatile uint _masterPid = 0;
     private static uint[] _followerPids = new uint[0];
+    private static readonly ConcurrentDictionary<uint, BlockingCollection<Action>> _followerQueues = new ConcurrentDictionary<uint, BlockingCollection<Action>>();
     private static HashSet<uint> _masterTreePids = new HashSet<uint>();
     private static readonly Dictionary<uint, HashSet<uint>> _treeCache = new Dictionary<uint, HashSet<uint>>();
     private static readonly ConcurrentDictionary<uint, HwndPairCache> _hwndCache = new ConcurrentDictionary<uint, HwndPairCache>();
@@ -644,9 +645,35 @@ public static class ZrcWinSyncEngine {
     private static int NextClickDelayMs() {
         if (!_humanize) return 0;
         lock (_rng) {
-            int lo = Math.Max(10, Math.Min(45, _minDelayMs));
-            int hi = Math.Max(lo, Math.Min(65, _maxDelayMs));
+            int lo = Math.Max(0, Math.Min(400, _minDelayMs));
+            int hi = Math.Max(lo, Math.Min(500, _maxDelayMs));
             return _rng.Next(lo, hi + 1);
+        }
+    }
+
+    private static int NextKeyDwellDelayMs() {
+        if (!_humanize) return 0;
+        lock (_rng) {
+            int baseMin = Math.Max(12, Math.Min(60, _minDelayMs / 3));
+            int baseMax = Math.Max(baseMin, Math.Min(110, _maxDelayMs / 2));
+            return _rng.Next(baseMin, baseMax + 1);
+        }
+    }
+
+    private static void EnqueueFollowerAction(uint fPid, Action work) {
+        BlockingCollection<Action> q = _followerQueues.GetOrAdd(fPid, pid => {
+            BlockingCollection<Action> created = new BlockingCollection<Action>(512);
+            Thread t = new Thread(() => {
+                foreach (Action act in created.GetConsumingEnumerable()) {
+                    try { act(); } catch { }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+            return created;
+        });
+        if (!q.IsAddingCompleted) {
+            q.TryAdd(work);
         }
     }
 
@@ -823,26 +850,27 @@ public static class ZrcWinSyncEngine {
                 double ry = (double)clientPt.Y / (double)mh;
 
                 if (item.Kind == "wheel") {
-                    if (_smartTarget) {
-                        // Exact 1:1 scroll lock is handled via ISOLATED content script + Service Worker (no raw OS multiplier overshoot)
-                        continue;
-                    }
                     short wDelta = item.WheelDelta;
-                    Parallel.ForEach(followers, fPid => {
-                        IntPtr fTop, fRender;
-                        if (!GetFollowerHwndsCached(fPid, out fTop, out fRender)) return;
-                        RECT fRect;
-                        if (!GetClientRect(fRender, out fRect)) return;
-                        int fw = fRect.Right - fRect.Left;
-                        int fh = fRect.Bottom - fRect.Top;
-                        if (fw <= 0 || fh <= 0) return;
-                        int fx = Math.Max(0, Math.Min(fw - 1, (int)Math.Round(rx * fw)));
-                        int fy = Math.Max(0, Math.Min(fh - 1, (int)Math.Round(ry * fh)));
-                        POINT scr = new POINT { X = fx, Y = fy };
-                        if (ClientToScreen(fRender, ref scr)) {
-                            PostMessageW(fRender, WM_MOUSEWHEEL, (IntPtr)(((int)wDelta) << 16), MakeLParam(scr.X, scr.Y));
-                        }
-                    });
+                    foreach (uint fPidCopy in followers) {
+                        uint fPid = fPidCopy;
+                        EnqueueFollowerAction(fPid, () => {
+                            int delayMs = NextKeyDwellDelayMs();
+                            if (delayMs > 0) Thread.Sleep(delayMs);
+                            IntPtr fTop, fRender;
+                            if (!GetFollowerHwndsCached(fPid, out fTop, out fRender)) return;
+                            RECT fRect;
+                            if (!GetClientRect(fRender, out fRect)) return;
+                            int fw = fRect.Right - fRect.Left;
+                            int fh = fRect.Bottom - fRect.Top;
+                            if (fw <= 0 || fh <= 0) return;
+                            int fx = Math.Max(0, Math.Min(fw - 1, (int)Math.Round(rx * fw)));
+                            int fy = Math.Max(0, Math.Min(fh - 1, (int)Math.Round(ry * fh)));
+                            POINT scr = new POINT { X = fx, Y = fy };
+                            if (ClientToScreen(fRender, ref scr)) {
+                                PostMessageW(fRender, WM_MOUSEWHEEL, (IntPtr)(((int)wDelta) << 16), MakeLParam(scr.X, scr.Y));
+                            }
+                        });
+                    }
                     continue;
                 }
 
@@ -953,51 +981,53 @@ public static class ZrcWinSyncEngine {
             } else if (item.Kind == "key") {
                 bool isKeyUp = item.Msg == WM_KEYUP;
                 bool isExt = (item.Flags & 0x01u) != 0u;
-                bool isNavOrSubmit = (item.VkCode == 0x0Du || item.VkCode == 0x09u || item.VkCode == 0x1Bu || (item.VkCode >= 0x21u && item.VkCode <= 0x28u));
-                if (_smartTarget && !isNavOrSubmit) {
-                    // Character input & Backspace/Delete are mirrored 1:1 reliably via Smart Lock input channel (no Aura drops or double-chars)
-                    continue;
-                }
-                string chars = (!isKeyUp && !_smartTarget) ? TranslateChars(item.VkCode, item.ScanCode, item.ShiftDown, item.CapsOn) : "";
+                string chars = !isKeyUp ? TranslateChars(item.VkCode, item.ScanCode, item.ShiftDown, item.CapsOn) : "";
                 uint winMsg = item.Msg;
                 uint vk = item.VkCode;
                 uint sc = item.ScanCode != 0u ? item.ScanCode : MapVirtualKeyW(item.VkCode, 0u);
                 string txt = chars;
 
-                Parallel.ForEach(followers, fPid => {
-                    IntPtr fTop, fRender;
-                    if (!GetFollowerHwndsCached(fPid, out fTop, out fRender)) return;
-                    ActivateFollowerLight(fPid, fTop, fRender, false);
-                    if (!isKeyUp && !string.IsNullOrEmpty(txt) && txt[0] >= ' ') {
-                        foreach (char ch in txt) {
-                            if (ch >= ' ') {
-                                PostMessageW(fRender, WM_CHAR, (IntPtr)(int)ch, MakeKeyLParam(sc, false, false));
-                            }
-                        }
-                    } else {
-                        PostMessageW(fRender, winMsg, (IntPtr)(int)vk, MakeKeyLParam(sc, isExt, isKeyUp));
-                    }
-                });
-            } else if (item.Kind == "paste") {
-                if (_smartTarget) {
-                    continue;
-                }
-                string clipText = ReadClipboardTextSafe();
-                if (!string.IsNullOrEmpty(clipText)) {
-                    Parallel.ForEach(followers, fPid => {
+                foreach (uint fPidCopy in followers) {
+                    uint fPid = fPidCopy;
+                    EnqueueFollowerAction(fPid, () => {
+                        int delayMs = !isKeyUp ? NextKeyDwellDelayMs() : 0;
+                        if (delayMs > 0) Thread.Sleep(delayMs);
                         IntPtr fTop, fRender;
                         if (!GetFollowerHwndsCached(fPid, out fTop, out fRender)) return;
-                        ActivateFollowerLight(fPid, fTop, fRender, true);
-                        foreach (char ch in clipText) {
-                            if ((int)ch == 13) continue;
-                            if ((int)ch == 10) {
-                                PostMessageW(fRender, WM_KEYDOWN, (IntPtr)0x0D, MakeKeyLParam(0x1Cu, false, false));
-                                PostMessageW(fRender, WM_KEYUP, (IntPtr)0x0D, MakeKeyLParam(0x1Cu, false, true));
-                            } else {
-                                PostMessageW(fRender, WM_CHAR, (IntPtr)(int)ch, MakeKeyLParam(0u, false, false));
+                        ActivateFollowerLight(fPid, fTop, fRender, false);
+                        if (!isKeyUp && !string.IsNullOrEmpty(txt) && txt[0] >= ' ') {
+                            foreach (char ch in txt) {
+                                if (ch >= ' ') {
+                                    PostMessageW(fRender, WM_CHAR, (IntPtr)(int)ch, MakeKeyLParam(sc, false, false));
+                                }
                             }
+                        } else {
+                            PostMessageW(fRender, winMsg, (IntPtr)(int)vk, MakeKeyLParam(sc, isExt, isKeyUp));
                         }
                     });
+                }
+            } else if (item.Kind == "paste") {
+                string clipText = ReadClipboardTextSafe();
+                if (!string.IsNullOrEmpty(clipText)) {
+                    foreach (uint fPidCopy in followers) {
+                        uint fPid = fPidCopy;
+                        EnqueueFollowerAction(fPid, () => {
+                            int delayMs = NextKeyDwellDelayMs();
+                            if (delayMs > 0) Thread.Sleep(delayMs);
+                            IntPtr fTop, fRender;
+                            if (!GetFollowerHwndsCached(fPid, out fTop, out fRender)) return;
+                            ActivateFollowerLight(fPid, fTop, fRender, true);
+                            foreach (char ch in clipText) {
+                                if ((int)ch == 13) continue;
+                                if ((int)ch == 10) {
+                                    PostMessageW(fRender, WM_KEYDOWN, (IntPtr)0x0D, MakeKeyLParam(0x1Cu, false, false));
+                                    PostMessageW(fRender, WM_KEYUP, (IntPtr)0x0D, MakeKeyLParam(0x1Cu, false, true));
+                                } else {
+                                    PostMessageW(fRender, WM_CHAR, (IntPtr)(int)ch, MakeKeyLParam(0u, false, false));
+                                }
+                            }
+                        });
+                    }
                 }
             }
         }
@@ -1199,6 +1229,10 @@ public static class ZrcWinSyncEngine {
                 try { _workQueue.CompleteAdding(); } catch { }
                 _workQueue = null;
             }
+            foreach (var fq in _followerQueues.Values) {
+                try { fq.CompleteAdding(); } catch { }
+            }
+            _followerQueues.Clear();
             foreach (var kv in _pendingSmartClicks) {
                 try {
                     if (kv.Value != null && kv.Value.FallbackTimer != null) kv.Value.FallbackTimer.Dispose();

@@ -6,6 +6,9 @@ export default async function handler(req, res) {
 
   const auth = verifyAdminPassword(req);
   if (!auth.ok) {
+    if (auth.retryAfterSeconds) {
+      res.setHeader('Retry-After', String(auth.retryAfterSeconds));
+    }
     res.status(auth.status).json({ error: auth.error });
     return;
   }

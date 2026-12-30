@@ -109,20 +109,14 @@ export class AppUpdater {
     });
 
     autoUpdater.on('error', (err: Error) => {
-      const msg = err?.message || 'Update check failed';
-      if (this.manualRequest) {
-        this.emit({
-          stage: 'error',
-          message: `Update server unavailable (${msg.split('\n')[0]})`,
-          lastCheckedAt: new Date().toISOString(),
-        });
-      } else {
-        // Silent background check failures must never annoy or disrupt offline users
-        this.emit({
-          stage: 'idle',
-          message: `v${this.state.currentVersion}`,
-        });
-      }
+      const msg = (err?.message || 'Update check failed').split('\n')[0].slice(0, 90);
+      this.emit({
+        stage: 'error',
+        message: this.manualRequest
+          ? `Update server unavailable (${msg})`
+          : `Background update check error (${msg})`,
+        lastCheckedAt: new Date().toISOString(),
+      });
       this.manualRequest = false;
     });
 
@@ -150,8 +144,13 @@ export class AppUpdater {
     }
     try {
       await autoUpdater.checkForUpdates();
-    } catch {
-      // handled cleanly by 'error' listener
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.split('\n')[0].slice(0, 90) : 'Update check failed';
+      this.emit({
+        stage: 'error',
+        message: `Update check failed (${msg})`,
+        lastCheckedAt: new Date().toISOString(),
+      });
     }
     this.manualRequest = false;
     return this.getStatus();

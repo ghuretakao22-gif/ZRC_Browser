@@ -60,14 +60,59 @@ export class ProxyTimeoutError extends Error {
   }
 }
 
-function encodeSocks5Address(host: string): Buffer {
-  const ipVer = net.isIP(host);
+function parseIpv6ToBytes(ipRaw: string): Buffer | null {
+  try {
+    const clean = ipRaw.replace(/^\[|\]$/g, '').split('%')[0];
+    const parts = clean.split('::');
+    if (parts.length > 2) return null;
+    const expandHalf = (half: string): number[] => {
+      if (!half) return [];
+      const segs = half.split(':');
+      const words: number[] = [];
+      for (const s of segs) {
+        if (s.includes('.')) {
+          const octs = s.split('.').map(Number);
+          if (octs.length !== 4 || octs.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return [];
+          words.push((octs[0] << 8) | octs[1], (octs[2] << 8) | octs[3]);
+        } else {
+          const v = parseInt(s, 16);
+          if (!Number.isFinite(v) || v < 0 || v > 0xffff) return [];
+          words.push(v);
+        }
+      }
+      return words;
+    };
+    const left = expandHalf(parts[0]);
+    const right = parts.length === 2 ? expandHalf(parts[1]) : [];
+    const fill = parts.length === 2 ? 8 - (left.length + right.length) : 0;
+    if (fill < 0) return null;
+    const allWords = parts.length === 2 ? [...left, ...new Array<number>(fill).fill(0), ...right] : left;
+    if (allWords.length !== 8) return null;
+    const out = Buffer.alloc(16);
+    for (let i = 0; i < 8; i++) {
+      out.writeUInt16BE(allWords[i], i * 2);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export function encodeSocks5Address(host: string): Buffer {
+  const cleanHost = host.replace(/^\[|\]$/g, '');
+  const ipVer = net.isIP(cleanHost);
   if (ipVer === 4) {
-    const octets = host.split('.').map((n) => Number(n));
+    const octets = cleanHost.split('.').map((n) => Number(n));
     return Buffer.from([0x01, ...octets]);
   }
+  if (ipVer === 6) {
+    const v6Bytes = parseIpv6ToBytes(cleanHost);
+    if (v6Bytes) {
+      return Buffer.concat([Buffer.from([0x04]), v6Bytes]);
+    }
+  }
   // Always send DOMAINNAME (0x03) for hostnames so DNS is resolved remotely (SOCKS5h, zero local DNS leak)
-  const hostBuf = Buffer.from(host, 'utf8');
+  const hostBuf = Buffer.from(cleanHost, 'utf8');
   if (hostBuf.length > 255) {
     throw new Error('Target hostname exceeds 255 bytes for SOCKS5');
   }

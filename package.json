@@ -1,6 +1,6 @@
 {
   "name": "zrc-browser",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "ZRC Browser - Local Anti-Detect Multi-Profile Browser",
   "main": "dist-electron/main.js",
   "author": "ZRC Team",
@@ -131,7 +131,7 @@
       "differentialPackage": true,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
-      "artifactName": "ZRC Browser Setup ${version}.${ext}"
+      "artifactName": "ZRC.Browser.Setup.${version}.${ext}"
     }
   }
 }

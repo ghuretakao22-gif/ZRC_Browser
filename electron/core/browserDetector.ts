@@ -56,33 +56,20 @@ export function detectInstalledBrowsers(): DetectedBrowser[] {
   const found: DetectedBrowser[] = [];
   const seen = new Set<string>();
 
-  // #1 Preferred Engine: Managed Clean ZRC Browser Core (supports --load-extension natively, zero CDP needed)
-  const core = getInstalledBrowserCoreStatus();
-  if (core.installed && core.executablePath && core.version && core.majorVersion) {
-    const normCore = path.normalize(core.executablePath);
-    seen.add(normCore.toLowerCase());
-    found.push({
-      name: 'ZRC Browser Core',
-      path: normCore,
-      version: core.version,
-      majorVersion: core.majorVersion,
-      isChromiumCore: true,
-    });
-  }
-
+  // #1 Preferred Engine when installed: System Google Chrome (Ultra-Trust: Widevine DRM, H.264, zero CfT banner)
   const candidates: Array<{ name: string; path: string; isChromiumCore?: boolean }> =
     process.platform === 'darwin'
       ? [
-          { name: 'Chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium', isChromiumCore: true },
           { name: 'Google Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', isChromiumCore: false },
+          { name: 'Chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium', isChromiumCore: true },
           { name: 'Brave Browser', path: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', isChromiumCore: false },
           { name: 'Microsoft Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', isChromiumCore: false },
         ]
       : [
-          { name: 'Chromium', path: path.join(localAppData, 'Chromium', 'Application', 'chrome.exe'), isChromiumCore: true },
           { name: 'Google Chrome', path: path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'), isChromiumCore: false },
           { name: 'Google Chrome (x86)', path: path.join(programFilesX86, 'Google', 'Chrome', 'Application', 'chrome.exe'), isChromiumCore: false },
           { name: 'Google Chrome (User)', path: path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe'), isChromiumCore: false },
+          { name: 'Chromium', path: path.join(localAppData, 'Chromium', 'Application', 'chrome.exe'), isChromiumCore: true },
           { name: 'Brave Browser', path: path.join(programFiles, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'), isChromiumCore: false },
           { name: 'Brave Browser (User)', path: path.join(localAppData, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'), isChromiumCore: false },
           { name: 'Microsoft Edge', path: path.join(programFilesX86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), isChromiumCore: false },
@@ -102,6 +89,22 @@ export function detectInstalledBrowsers(): DetectedBrowser[] {
         version,
         majorVersion: parseMajorVersion(version),
         isChromiumCore: Boolean(c.isChromiumCore),
+      });
+    }
+  }
+
+  // Fallback / Optional Engine: Managed ZRC Browser Core
+  const core = getInstalledBrowserCoreStatus();
+  if (core.installed && core.executablePath && core.version && core.majorVersion) {
+    const normCore = path.normalize(core.executablePath);
+    if (!seen.has(normCore.toLowerCase())) {
+      seen.add(normCore.toLowerCase());
+      found.push({
+        name: 'ZRC Browser Core',
+        path: normCore,
+        version: core.version,
+        majorVersion: core.majorVersion,
+        isChromiumCore: true,
       });
     }
   }
@@ -140,6 +143,17 @@ export function resolveBrowserExecutable(
         isChromiumCore: true,
       };
     }
+  } else {
+    // 'auto' prioritizes System Google Chrome (Ultra-Trust) when available unless user explicitly chose a non-Core custom binary
+    const chrome = detected.find((b) => b.name.startsWith('Google Chrome'));
+    if (chrome && (!configuredPath || isChromiumCoreBinary(configuredPath))) {
+      return {
+        path: chrome.path,
+        version: chrome.version,
+        majorVersion: chrome.majorVersion,
+        isChromiumCore: false,
+      };
+    }
   }
 
   if (configuredPath && fs.existsSync(configuredPath)) {
@@ -173,6 +187,6 @@ export function resolveBrowserExecutable(
     };
   }
   throw new Error(
-    'No browser engine found. Install ZRC Browser Core (Clean Chromium) from Settings/Dashboard or select chrome.exe.'
+    'No browser engine found. Install Google Chrome or ZRC Browser Core from Settings/Dashboard.'
   );
 }

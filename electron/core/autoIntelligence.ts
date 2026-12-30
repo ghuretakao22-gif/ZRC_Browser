@@ -398,8 +398,19 @@ export class AutoIntelligenceManager {
               message: `Live Connected · ${activeDoc?.dailyBuildId ?? 'Up to Date'}`,
             });
             return this.getStatus();
-          } catch {
-            // Non-fatal: keep existing Core running cleanly
+          } catch (coreErr) {
+            const coreMsg =
+              coreErr instanceof Error ? coreErr.message.split('\n')[0].slice(0, 80) : 'Browser Core update error';
+            this.emit({
+              stage: 'error',
+              dailyBuildId: activeDoc?.dailyBuildId ?? null,
+              chromeStableVersion: targetVer,
+              coreInstalledVersion: getInstalledBrowserCoreStatus().version,
+              offlineReason: coreMsg,
+              lastSyncedAt: new Date().toISOString(),
+              message: `Intel ${activeDoc?.dailyBuildId ?? 'Live'} · Core update failed (${coreMsg})`,
+            });
+            return this.getStatus();
           }
         }
 

@@ -3,7 +3,7 @@ import {
   fetchLatestReleaseMeta,
   loadControlState,
   loadDailyIntelRaw,
-  safeEqual,
+  verifyAccessKeyAgainstStored,
 } from './_shared.mjs';
 
 export default async function handler(req, res) {
@@ -13,7 +13,8 @@ export default async function handler(req, res) {
 
   try {
     const urlObj = new URL(req.url || '/', `https://${PRIMARY_DOMAIN}`);
-    const suppliedKey = (urlObj.searchParams.get('key') || '').trim();
+    const headerKey = req.headers?.['x-access-key'] ? String(req.headers['x-access-key']).trim() : '';
+    const suppliedKey = headerKey || (urlObj.searchParams.get('key') || '').trim();
 
     const [{ state }, release, intelRes] = await Promise.all([
       loadControlState(),
@@ -36,9 +37,7 @@ export default async function handler(req, res) {
 
     const keys = Array.isArray(state.accessKeys) ? state.accessKeys : [];
     const requireAccessKey = Boolean(state.requireAccessKey);
-    const accessKeyValid = !requireAccessKey
-      ? true
-      : Boolean(suppliedKey && keys.some((k) => safeEqual(suppliedKey, String(k).trim())));
+    const accessKeyValid = !requireAccessKey ? true : verifyAccessKeyAgainstStored(suppliedKey, keys);
 
     res.status(200).json({
       appEnabled: state.appEnabled !== false,

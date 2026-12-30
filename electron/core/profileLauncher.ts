@@ -1,7 +1,6 @@
 import { ChildProcess, execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { screen } from 'electron';
@@ -17,11 +16,11 @@ import {
 } from '../shared/types';
 import { resolveBrowserExecutable } from './browserDetector';
 import { tryApplyPendingCoreSwap } from './browserCore';
-import { loadUnpackedExtensionsOneShotAndClose } from './cdpClient';
+import { attachPipeStealthSession } from './cdpClient';
 import { generateFingerprint, getActiveDailyIntel, resolveLocaleProfileFromCountry } from './fingerprint';
 import { LocalProxyBridge } from './proxyBridge';
 import { quickProxyReachabilityCheck, testProxyConnection } from './proxyTester';
-import { writeStealthExtension } from './stealthExtension';
+import { buildWorkerPreludeScript, writeStealthExtension } from './stealthExtension';
 import { WinWindowHelper } from './winWindowHelper';
 
 export interface DiagnosticProfileMeta {
@@ -49,31 +48,77 @@ interface RunningInstance {
   pid: number;
   debugPort: number | null;
   bridge: LocalProxyBridge | null;
+  pipeSession?: { dispose: () => void } | null;
   startedAt: string;
   lastFocusedAt: number;
+}
+
+function seedWidevineCdmForProfile(profileDir: string, browserPath: string, browserVersion?: string): void {
+  if (process.platform !== 'win32') return;
+  try {
+    const destRoot = path.join(profileDir, 'WidevineCdm');
+    if (fs.existsSync(destRoot) && fs.readdirSync(destRoot).length > 0) return;
+
+    const localAppData = process.env.LOCALAPPDATA ?? '';
+    const programFiles = process.env.PROGRAMFILES ?? 'C:\\Program Files';
+    const programFilesX86 = process.env['PROGRAMFILES(X86)'] ?? 'C:\\Program Files (x86)';
+    const exeDir = path.dirname(browserPath);
+
+    const candidateDirs: string[] = [
+      path.join(localAppData, 'Google', 'Chrome', 'User Data', 'WidevineCdm'),
+      ...(browserVersion ? [path.join(exeDir, browserVersion, 'WidevineCdm')] : []),
+      path.join(exeDir, 'WidevineCdm'),
+      path.join(localAppData, 'Microsoft', 'Edge', 'User Data', 'WidevineCdm'),
+    ];
+
+    // Scan Chrome/Edge version subfolders for bundled WidevineCdm if User Data cache is empty
+    for (const appRoot of [
+      exeDir,
+      path.join(programFiles, 'Google', 'Chrome', 'Application'),
+      path.join(programFilesX86, 'Microsoft', 'Edge', 'Application'),
+    ]) {
+      if (!fs.existsSync(appRoot)) continue;
+      try {
+        for (const ent of fs.readdirSync(appRoot, { withFileTypes: true })) {
+          if (ent.isDirectory() && /^\d+\.\d+/.test(ent.name)) {
+            candidateDirs.push(path.join(appRoot, ent.name, 'WidevineCdm'));
+          }
+        }
+      } catch {}
+    }
+
+    for (const src of candidateDirs) {
+      if (!fs.existsSync(src)) continue;
+      try {
+        const entries = fs.readdirSync(src);
+        if (entries.length === 0) continue;
+        // If src already has a manifest.json + _platform_specific directly, wrap in version subfolder expected by Chrome User Data
+        if (entries.includes('manifest.json')) {
+          let ver = browserVersion || '4.10.2891.0';
+          try {
+            const m = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8')) as { version?: string };
+            if (m.version) ver = m.version;
+          } catch {}
+          fs.mkdirSync(path.join(destRoot, ver), { recursive: true });
+          fs.cpSync(src, path.join(destRoot, ver), { recursive: true, force: false });
+        } else {
+          fs.mkdirSync(destRoot, { recursive: true });
+          fs.cpSync(src, destRoot, { recursive: true, force: false });
+        }
+        return;
+      } catch {
+        // try next source
+      }
+    }
+  } catch {
+    // non-fatal Widevine seeding fallback
+  }
 }
 
 function getTaskkillExe(): string {
   const sysRoot = process.env.SystemRoot || 'C:\\Windows';
   const full = path.join(sysRoot, 'System32', 'taskkill.exe');
   return fs.existsSync(full) ? full : 'taskkill.exe';
-}
-
-function allocateFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      if (!addr || typeof addr === 'string') {
-        srv.close(() => reject(new Error('Could not allocate free port')));
-        return;
-      }
-      const { port } = addr;
-      srv.close(() => resolve(port));
-    });
-  });
 }
 
 function sleep(ms: number): Promise<void> {
@@ -642,7 +687,9 @@ export class ProfileLauncher {
         countryCode: proxyCreds?.countryCode,
         syncLocator: locatorCfg ? { port: locatorCfg.port, token: locatorCfg.token, profileId } : null,
       };
+      const workerPreludeScript = buildWorkerPreludeScript(stealthConfig);
       const stealthExtPath = writeStealthExtension(profileDir, stealthConfig);
+      seedWidevineCdmForProfile(profileDir, browser.path, browser.version);
 
       this.onDiagnosticsMeta?.({
         profileId,
@@ -666,10 +713,10 @@ export class ProfileLauncher {
 
       const extensionPaths = [stealthExtPath, ...userExts.map((e) => e.path)];
 
-      // ZRC Browser Core (Clean Chromium) loads --load-extension natively with ZERO CDP / ZERO debugger attached.
-      // Only retail branded Google Chrome v137+ needs a <2s one-shot Extensions.loadUnpacked fallback.
+      // Retail branded Google Chrome v137+ loads unpacked stealth extension via zero-port OS pipe.
+      // ZRC Browser Core also uses --load-extension natively + zero-port OS pipe for ServiceWorker TZ/Locale parity.
       const needOneShotExtLoader = !browser.isChromiumCore && browser.majorVersion >= 137;
-      const debugPort = needOneShotExtLoader ? await allocateFreePort() : null;
+      const debugPort: number | null = null;
 
       const disabledFeatures = [
         'Translate',
@@ -697,10 +744,12 @@ export class ProfileLauncher {
         '--no-default-browser-check',
         '--disable-sync',
         '--disable-background-networking',
-        '--disable-component-update',
+        ...(browser.isChromiumCore ? ['--disable-component-update'] : []),
         '--disable-default-apps',
         '--disable-breakpad',
         '--disable-crash-reporter',
+        '--disable-domain-reliability',
+        '--disable-client-side-phishing-detection',
         '--metrics-recording-only',
         '--no-pings',
         '--password-store=basic',
@@ -709,10 +758,11 @@ export class ProfileLauncher {
         '--media-cache-size=20971520',
         '--enable-features=HighEfficiencyModeAvailable,BatterySaverModeAvailable',
         `--disable-features=${disabledFeatures.join(',')}`,
+        '--remote-debugging-pipe',
       ];
 
-      if (needOneShotExtLoader && debugPort !== null) {
-        args.push(`--remote-debugging-port=${debugPort}`, '--enable-unsafe-extension-debugging');
+      if (needOneShotExtLoader) {
+        args.push('--enable-unsafe-extension-debugging');
       } else {
         args.push(`--load-extension=${extensionPaths.join(',')}`);
       }
@@ -810,13 +860,24 @@ export class ProfileLauncher {
       const proc = spawn(browser.path, args, {
         env: childEnv,
         detached: false,
-        stdio: 'ignore',
+        stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
         windowsHide: false,
       });
 
       if (!proc.pid) {
         throw new Error('Failed to spawn browser process (no PID returned)');
       }
+
+      const pipeSession = attachPipeStealthSession(proc, {
+        timezoneId: resolvedTimezone,
+        locale: resolvedLocale,
+        userAgent: cleanUa,
+        acceptLanguage: resolvedAcceptLanguage,
+        platform: fp.platform,
+        hardwareConcurrency: fp.hardwareConcurrency,
+        workerPreludeScript,
+        extensionPathsToLoad: needOneShotExtLoader ? extensionPaths : undefined,
+      });
 
       const instance: RunningInstance = {
         profileId,
@@ -829,13 +890,14 @@ export class ProfileLauncher {
         pid: proc.pid,
         debugPort,
         bridge,
+        pipeSession,
         startedAt: new Date().toISOString(),
         lastFocusedAt: Date.now(),
       };
       this.running.set(profileId, instance);
       this.db.touchProfileLastUsed(profileId);
 
-      // Apply ZRC Login taskbar AppUserModelID + WM_SETICON asynchronously via persistent Win32 helper
+      // Apply ZRC Browser taskbar AppUserModelID + WM_SETICON asynchronously via persistent Win32 helper
       if (this.winHelper && this.iconPath) {
         this.winHelper.brandBrowserWindow(proc.pid, profileId, record.name, this.iconPath);
       }
@@ -860,27 +922,17 @@ export class ProfileLauncher {
         startedAt: instance.startedAt,
       });
 
-      if (needOneShotExtLoader && debugPort !== null) {
-        try {
-          await loadUnpackedExtensionsOneShotAndClose(debugPort, extensionPaths);
-          if (locatorCfg?.waitReady) {
-            await locatorCfg.waitReady(profileId, 1200);
-            await sleep(40);
-          } else {
-            await sleep(250);
-          }
-        } catch {
-          // Non-fatal: browser still runs directly at targetUrl with zero debugger left open
-        } finally {
-          bootGateReadyResolve();
-        }
-      } else {
+      try {
+        await pipeSession.waitExtensionsLoaded;
         if (locatorCfg?.waitReady) {
           await locatorCfg.waitReady(profileId, 1500);
           await sleep(40);
         } else {
-          await sleep(850);
+          await sleep(needOneShotExtLoader ? 250 : 1100);
         }
+      } catch {
+        // Non-fatal: browser still runs directly at targetUrl
+      } finally {
         bootGateReadyResolve();
       }
       if (bootGateServer) {
@@ -928,6 +980,9 @@ export class ProfileLauncher {
     const inst = this.running.get(profileId);
     if (!inst) return;
     this.running.delete(profileId);
+    if (inst.pipeSession) {
+      try { inst.pipeSession.dispose(); } catch {}
+    }
     if (inst.bridge) {
       await inst.bridge.close().catch(() => {});
     }

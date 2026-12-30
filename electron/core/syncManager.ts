@@ -14,15 +14,15 @@ export class SyncManager {
   private readonly syncHelper = new WinSyncHelper();
   private active = false;
   private paused = false;
-  private humanize = false;
+  private humanize = true;
   private smartTarget = true;
   private autoMaster = true;
   private zoomPercent = 100;
   private lastSkippedCount = 0;
   private lastSkipMessage: string | null = null;
   private skipClearTimer: NodeJS.Timeout | null = null;
-  private humanizeMinMs = 15;
-  private humanizeMaxMs = 45;
+  private humanizeMinMs = 45;
+  private humanizeMaxMs = 165;
   private humanizeJitterPx = 1;
   private masterProfileId: string | null = null;
   private followerProfileIds = new Set<string>();
@@ -365,7 +365,7 @@ export class SyncManager {
 
     this.active = true;
     this.paused = false;
-    this.humanize = input.humanize !== undefined ? input.humanize : false;
+    this.humanize = input.humanize !== undefined ? input.humanize : true;
     this.smartTarget = input.smartTarget !== undefined ? input.smartTarget : true;
     this.autoMaster = input.autoMaster !== undefined ? Boolean(input.autoMaster) : true;
     if (typeof input.zoomPercent === 'number' && Number.isFinite(input.zoomPercent)) {

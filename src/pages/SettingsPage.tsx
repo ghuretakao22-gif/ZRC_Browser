@@ -384,8 +384,8 @@ export function SettingsPage({
               onChange={(e) => setBrowserEngine(e.target.value as BrowserEngineMode)}
               className="w-full rounded-lg border border-[#E6E8EE] dark:border-white/12 bg-[#F7F8FA] dark:bg-[#14171D] px-3 py-1.5"
             >
-              <option value="auto">Auto (Prefer Selected Binary)</option>
-              <option value="core">ZRC Browser Core (Balanced — Zero-CDP Native Stealth)</option>
+              <option value="auto">Auto (Prefer System Google Chrome Ultra-Trust)</option>
+              <option value="core">ZRC Browser Core (Zero-CDP Standalone Chromium)</option>
               <option value="system_chrome">System Google Chrome (Native Ultra-Trust — Widevine DRM &amp; H.264)</option>
             </select>
           </div>
@@ -543,7 +543,7 @@ export function SettingsPage({
           <div className="rounded-lg border border-[#E6E8EE] dark:border-white/10 bg-[#F9FAFB] dark:bg-[#14171D] p-3">
             <div className="font-semibold text-[#0F172A] dark:text-[#F5F6F8]">1. App Auto-Updater</div>
             <div className="text-[11px] text-[#64748B] dark:text-[#9CA3AF] mt-0.5">
-              v{updaterState?.currentVersion ?? '1.7.0'} · {updaterState?.message ?? 'Up to date'}
+              v{updaterState?.currentVersion ?? '1.8.0'} · {updaterState?.message ?? 'Up to date'}
             </div>
           </div>
           <div className="rounded-lg border border-[#E6E8EE] dark:border-white/10 bg-[#F9FAFB] dark:bg-[#14171D] p-3">

@@ -2,8 +2,9 @@ name: ZRC Browser Daily Fingerprint Intelligence
 
 on:
   schedule:
-    # Runs automatically every day at 00:00 UTC (06:00 AM BD)
-    - cron: '0 0 * * *'
+    # Twice daily: 22:00 UTC (04:00 AM BD, absorbs GitHub queue lag before 06:00 AM BD) & 10:00 UTC (04:00 PM BD)
+    - cron: '0 22 * * *'
+    - cron: '0 10 * * *'
   workflow_dispatch:
 
 permissions:

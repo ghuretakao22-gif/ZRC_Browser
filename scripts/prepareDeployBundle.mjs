@@ -15,7 +15,7 @@ const bundleDir = path.join(releaseDir, 'deploy-bundle');
 fs.rmSync(bundleDir, { recursive: true, force: true });
 fs.mkdirSync(bundleDir, { recursive: true });
 
-const exeName = `ZRC Browser Setup ${version}.exe`;
+const exeName = `ZRC.Browser.Setup.${version}.exe`;
 const blockmapName = `${exeName}.blockmap`;
 
 const requiredArtifacts = [

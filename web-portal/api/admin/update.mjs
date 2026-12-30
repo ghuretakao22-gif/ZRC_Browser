@@ -1,4 +1,4 @@
-import { loadControlState, saveControlStateToGitHub, verifyAdminPassword } from '../_shared.mjs';
+import { hashAccessKey, loadControlState, saveControlStateToGitHub, verifyAdminPassword } from '../_shared.mjs';
 
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -11,6 +11,9 @@ export default async function handler(req, res) {
 
   const auth = verifyAdminPassword(req);
   if (!auth.ok) {
+    if (auth.retryAfterSeconds) {
+      res.setHeader('Retry-After', String(auth.retryAfterSeconds));
+    }
     res.status(auth.status).json({ error: auth.error });
     return;
   }
@@ -19,11 +22,12 @@ export default async function handler(req, res) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     const { state: prev } = await loadControlState();
 
-    const nextKeys = Array.isArray(body.accessKeys)
+    const rawKeys = Array.isArray(body.accessKeys)
       ? body.accessKeys.map((k) => String(k).trim()).filter(Boolean)
       : Array.isArray(prev.accessKeys)
         ? prev.accessKeys
         : [];
+    const hashedKeys = rawKeys.map((k) => hashAccessKey(k)).filter(Boolean);
 
     const nextState = {
       appEnabled: typeof body.appEnabled === 'boolean' ? body.appEnabled : prev.appEnabled !== false,
@@ -34,13 +38,13 @@ export default async function handler(req, res) {
       minVersion:
         typeof body.minVersion === 'string' && body.minVersion.trim()
           ? body.minVersion.trim()
-          : (prev.minVersion || '1.7.0'),
+          : (prev.minVersion || '1.8.0'),
       notice: typeof body.notice === 'string' ? body.notice.trim() : (prev.notice || ''),
       requireAccessKey:
         typeof body.requireAccessKey === 'boolean'
           ? body.requireAccessKey
           : Boolean(prev.requireAccessKey),
-      accessKeys: Array.from(new Set(nextKeys)),
+      accessKeys: Array.from(new Set(hashedKeys)),
       updatedAt: new Date().toISOString(),
     };
 

@@ -2,6 +2,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+function copyFileVerified(srcPath: string, destPath: string): boolean {
+  try {
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    fs.copyFileSync(srcPath, destPath);
+    const srcSize = fs.statSync(srcPath).size;
+    const dstSize = fs.statSync(destPath).size;
+    return srcSize === dstSize;
+  } catch {
+    return false;
+  }
+}
+
 function copyDirMergeNonDestructive(srcDir: string, destDir: string): void {
   if (!fs.existsSync(srcDir)) return;
   fs.mkdirSync(destDir, { recursive: true });
@@ -41,60 +53,78 @@ function getLocalAppDataBase(): string {
   return getAppDataBase();
 }
 
+const DB_FILENAMES = ['zrcbrowser.sqlite', 'zrclogin.sqlite', 'multibrowser.sqlite'] as const;
+
 function hasAnyExistingDb(dir: string): boolean {
-  return (
-    fs.existsSync(path.join(dir, 'zrcbrowser.sqlite')) ||
-    fs.existsSync(path.join(dir, 'zrclogin.sqlite')) ||
-    fs.existsSync(path.join(dir, 'multibrowser.sqlite'))
-  );
+  return DB_FILENAMES.some((name) => fs.existsSync(path.join(dir, name)));
+}
+
+function copyDbWithSidecars(srcDir: string, destDir: string): boolean {
+  let copiedAny = false;
+  for (const dbBase of DB_FILENAMES) {
+    const srcMain = path.join(srcDir, dbBase);
+    if (!fs.existsSync(srcMain)) continue;
+    const destMain = path.join(destDir, dbBase);
+    if (!fs.existsSync(destMain)) {
+      const tmpMain = `${destMain}.migrating-${process.pid}`;
+      if (copyFileVerified(srcMain, tmpMain)) {
+        fs.renameSync(tmpMain, destMain);
+        copiedAny = true;
+      } else {
+        try { fs.rmSync(tmpMain, { force: true }); } catch {}
+        continue;
+      }
+    }
+    for (const suffix of ['-wal', '-shm']) {
+      const srcSide = `${srcMain}${suffix}`;
+      const destSide = `${destMain}${suffix}`;
+      if (fs.existsSync(srcSide) && !fs.existsSync(destSide)) {
+        copyFileVerified(srcSide, destSide);
+      }
+    }
+  }
+  return copiedAny;
 }
 
 /**
- * Non-destructive startup migration from legacy "ZRC Login" folders to "ZRC Browser"
- * so existing profiles, proxies, cookies, and Browser Core never disappear or re-download.
+ * Non-destructive copy-then-verify startup migration from ALL legacy ZRC userData folders
+ * (%APPDATA%\zrc-login, %APPDATA%\ZRC Login, %APPDATA%\ZRC Browser, %APPDATA%\multibrowser-pro)
+ * into Electron's active userData (%APPDATA%\zrc-browser), plus legacy Browser Core.
  */
-export function migrateLegacyZrcLoginData(explicitTargetUserDataDir?: string): void {
+export function migrateLegacyZrcLoginData(
+  explicitTargetUserDataDir?: string,
+  explicitLegacyCandidates?: string[]
+): { migratedFrom: string | null } {
+  let migratedFrom: string | null = null;
   try {
     const appDataBase = getAppDataBase();
-    const targetUserDataDir = explicitTargetUserDataDir || path.join(appDataBase, 'ZRC Browser');
-    const legacyUserDataDir = path.join(path.dirname(targetUserDataDir), 'ZRC Login');
+    const targetUserDataDir = explicitTargetUserDataDir || path.join(appDataBase, 'zrc-browser');
+    const parentDir = path.dirname(targetUserDataDir);
 
-    if (
-      path.resolve(legacyUserDataDir).toLowerCase() !== path.resolve(targetUserDataDir).toLowerCase() &&
-      fs.existsSync(legacyUserDataDir) &&
-      !hasAnyExistingDb(targetUserDataDir)
-    ) {
-      fs.mkdirSync(path.dirname(targetUserDataDir), { recursive: true });
-      let movedAtomically = false;
-      if (!fs.existsSync(targetUserDataDir)) {
-        try {
-          fs.renameSync(legacyUserDataDir, targetUserDataDir);
-          movedAtomically = true;
-        } catch {
-          movedAtomically = false;
-        }
-      }
-      if (!movedAtomically) {
+    const legacyCandidates = explicitLegacyCandidates ?? [
+      path.join(parentDir, 'zrc-login'),
+      path.join(parentDir, 'ZRC Login'),
+      path.join(parentDir, 'ZRC Browser'),
+      path.join(parentDir, 'multibrowser-pro'),
+    ];
+
+    const targetResolved = path.resolve(targetUserDataDir).toLowerCase();
+    if (!hasAnyExistingDb(targetUserDataDir)) {
+      for (const candidate of legacyCandidates) {
+        if (!candidate) continue;
+        if (path.resolve(candidate).toLowerCase() === targetResolved) continue;
+        if (!fs.existsSync(candidate) || !hasAnyExistingDb(candidate)) continue;
+
         fs.mkdirSync(targetUserDataDir, { recursive: true });
-        for (const dbBase of ['zrclogin.sqlite', 'multibrowser.sqlite']) {
-          for (const suffix of ['', '-wal', '-shm']) {
-            const s = path.join(legacyUserDataDir, `${dbBase}${suffix}`);
-            const d = path.join(targetUserDataDir, `${dbBase}${suffix}`);
-            if (fs.existsSync(s) && !fs.existsSync(d)) {
-              try {
-                fs.copyFileSync(s, d);
-              } catch {
-                // ignore
-              }
-            }
-          }
-        }
+        copyDbWithSidecars(candidate, targetUserDataDir);
         for (const folder of ['profiles', 'intel', 'backups']) {
-          const sDir = path.join(legacyUserDataDir, folder);
+          const sDir = path.join(candidate, folder);
           if (fs.existsSync(sDir)) {
             copyDirMergeNonDestructive(sDir, path.join(targetUserDataDir, folder));
           }
         }
+        migratedFrom = candidate;
+        break;
       }
     }
   } catch {
@@ -102,6 +132,7 @@ export function migrateLegacyZrcLoginData(explicitTargetUserDataDir?: string): v
   }
 
   migrateLegacyBrowserCore();
+  return { migratedFrom };
 }
 
 export function migrateLegacyBrowserCore(): void {
@@ -129,6 +160,6 @@ export function migrateLegacyBrowserCore(): void {
       copyDirMergeNonDestructive(legacyCoreDir, newCoreDir);
     }
   } catch {
-    // ignore non-fatal core migration error
+    // non-fatal fallback
   }
 }
