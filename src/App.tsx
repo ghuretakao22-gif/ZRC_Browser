@@ -98,6 +98,7 @@ export default function App() {
   const [accessKeyInput, setAccessKeyInput] = useState('');
   const [checkingRemote, setCheckingRemote] = useState(false);
   const [syncState, setSyncState] = useState<SyncState | null>(null);
+  const [manualCheckSeq, setManualCheckSeq] = useState(0);
   const [limitAlert, setLimitAlert] = useState<string | null>(null);
   const [trimmingRam, setTrimmingRam] = useState(false);
   const [metrics, setMetrics] = useState<SystemMetrics>({
@@ -351,6 +352,16 @@ export default function App() {
     }
   };
 
+  const handleCheckAllUpdates = useCallback(async () => {
+    setManualCheckSeq((n) => n + 1);
+    const [intelRes, upRes] = await Promise.all([
+      window.api.syncIntelligenceNow().catch(() => null),
+      window.api.checkForUpdates().catch(() => null),
+    ]);
+    if (intelRes) setAutoSyncStatus(intelRes);
+    if (upRes) setUpdaterState(upRes);
+  }, []);
+
   const handleToggleSynchronizer = async () => {
     if (syncState?.active) {
       const stopped = await wrapAction(() => window.api.stopSync(), 'Synchronizer stopped');
@@ -385,11 +396,14 @@ export default function App() {
           onToggleSidebar={handleToggleSidebar}
           metrics={metrics}
           syncState={syncState}
+          autoSyncStatus={autoSyncStatus}
+          updaterState={updaterState}
           theme={settings.theme}
           trimmingRam={trimmingRam}
           onToggleTheme={handleToggleTheme}
           onTrimRam={() => void handleTrimRam()}
           onToggleSynchronizer={() => void handleToggleSynchronizer()}
+          onCheckAllUpdates={() => void handleCheckAllUpdates()}
           onStopAll={() => {
             setBatchProgress(null);
             void wrapAction(() => window.api.stopAllProfiles(), 'Stopped all running browsers');
@@ -400,7 +414,9 @@ export default function App() {
           autoSyncStatus={autoSyncStatus}
           browserCoreProgress={browserCoreProgress}
           updaterState={updaterState}
+          manualCheckSeq={manualCheckSeq}
           onInstallNow={() => void window.api.installUpdateNow()}
+          onRetryCheck={() => void handleCheckAllUpdates()}
         />
 
         {remoteStatus?.notice && !noticeDismissed && (

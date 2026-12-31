@@ -256,6 +256,8 @@ export type AutoSyncStage =
 export interface AutoSyncStatus {
   stage: AutoSyncStage;
   dailyBuildId: string | null;
+  updatedFromBuildId?: string | null;
+  templateCount?: number;
   chromeStableVersion: string | null;
   coreInstalledVersion: string | null;
   percent: number;
@@ -277,6 +279,7 @@ export type UpdaterStage =
   | 'checking'
   | 'available'
   | 'not-available'
+  | 'up_to_date'
   | 'downloading'
   | 'downloaded'
   | 'error';
@@ -285,9 +288,14 @@ export interface UpdaterState {
   stage: UpdaterStage;
   currentVersion: string;
   availableVersion: string | null;
+  version?: string | null;
   progressPercent: number;
+  percent?: number;
   downloadedMb: number;
   totalMb: number;
+  transferredBytes?: number;
+  totalBytes?: number;
+  bytesPerSecond?: number;
   message: string;
   lastCheckedAt: string | null;
   feedUrl: string;

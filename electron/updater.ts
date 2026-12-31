@@ -11,13 +11,19 @@ export class AppUpdater {
   private manualRequest = false;
 
   constructor(initialFeedUrl?: string | null) {
+    const ver = app.getVersion();
     this.state = {
       stage: 'idle',
-      currentVersion: app.getVersion(),
+      currentVersion: ver,
       availableVersion: null,
+      version: ver,
       progressPercent: 0,
+      percent: 0,
       downloadedMb: 0,
       totalMb: 0,
+      transferredBytes: 0,
+      totalBytes: 0,
+      bytesPerSecond: 0,
       message: 'Up to date',
       lastCheckedAt: null,
       feedUrl: normalizeFeedUrl(initialFeedUrl),
@@ -70,32 +76,56 @@ export class AppUpdater {
       this.emit({
         stage: 'downloading',
         availableVersion: info.version,
+        version: info.version,
         progressPercent: 0,
-        message: `Downloading ZRC Browser v${info.version}...`,
+        percent: 0,
+        downloadedMb: 0,
+        totalMb: 0,
+        transferredBytes: 0,
+        totalBytes: 0,
+        bytesPerSecond: 0,
+        message: `Updating ZRC Browser v${info.version} — starting download...`,
         lastCheckedAt: new Date().toISOString(),
       });
     });
 
     autoUpdater.on('update-not-available', () => {
       this.emit({
-        stage: 'not-available',
+        stage: 'up_to_date',
         availableVersion: null,
+        version: this.state.currentVersion,
         progressPercent: 0,
+        percent: 0,
+        downloadedMb: 0,
+        totalMb: 0,
+        transferredBytes: 0,
+        totalBytes: 0,
+        bytesPerSecond: 0,
         message: `ZRC Browser v${this.state.currentVersion} is up to date`,
         lastCheckedAt: new Date().toISOString(),
       });
     });
 
     autoUpdater.on('download-progress', (prog: ProgressInfo) => {
-      const downloadedMb = Math.round((prog.transferred / (1024 * 1024)) * 10) / 10;
-      const totalMb = Math.round((prog.total / (1024 * 1024)) * 10) / 10;
+      const transferredBytes = Math.max(0, Number(prog.transferred) || 0);
+      const totalBytes = Math.max(0, Number(prog.total) || 0);
+      const bytesPerSecond = Math.max(0, Number(prog.bytesPerSecond) || 0);
+      const downloadedMb = Math.round((transferredBytes / (1024 * 1024)) * 10) / 10;
+      const totalMb = Math.round((totalBytes / (1024 * 1024)) * 10) / 10;
+      const speedMb = (bytesPerSecond / (1024 * 1024)).toFixed(1);
       const pct = Math.max(0, Math.min(100, Math.round(prog.percent)));
+      const targetVer = this.state.availableVersion || this.state.version || '';
+      const verLabel = targetVer ? ` v${targetVer}` : '';
       this.emit({
         stage: 'downloading',
         progressPercent: pct,
+        percent: pct,
         downloadedMb,
         totalMb,
-        message: `Downloading update (${pct}% · ${downloadedMb} / ${totalMb} MB)...`,
+        transferredBytes,
+        totalBytes,
+        bytesPerSecond,
+        message: `Updating ZRC Browser${verLabel} — ${downloadedMb.toFixed(1)} MB / ${totalMb.toFixed(1)} MB (${pct}%) · ${speedMb} MB/s`,
       });
     });
 
@@ -103,8 +133,12 @@ export class AppUpdater {
       this.emit({
         stage: 'downloaded',
         availableVersion: info.version,
+        version: info.version,
         progressPercent: 100,
-        message: `Update v${info.version} ready to install`,
+        percent: 100,
+        bytesPerSecond: 0,
+        message: `ZRC Browser v${info.version} ready to install`,
+        lastCheckedAt: new Date().toISOString(),
       });
     });
 
@@ -112,21 +146,22 @@ export class AppUpdater {
       const msg = (err?.message || 'Update check failed').split('\n')[0].slice(0, 90);
       this.emit({
         stage: 'error',
+        bytesPerSecond: 0,
         message: this.manualRequest
           ? `Update server unavailable (${msg})`
-          : `Background update check error (${msg})`,
+          : `Auto-update error (${msg})`,
         lastCheckedAt: new Date().toISOString(),
       });
       this.manualRequest = false;
     });
 
-    // Silent initial check 8s after boot, then every 4 hours
+    // Automatic initial check 2s after startup, then every 30 minutes
     this.initialTimer = setTimeout(() => {
       void this.checkForUpdates(false);
-    }, 8000);
+    }, 2000);
     this.periodicTimer = setInterval(() => {
       void this.checkForUpdates(false);
-    }, 4 * 60 * 60 * 1000);
+    }, 30 * 60 * 1000);
   }
 
   public async checkForUpdates(manual = true): Promise<UpdaterState> {
@@ -134,7 +169,8 @@ export class AppUpdater {
     if (!app.isPackaged) {
       if (manual) {
         this.emit({
-          stage: 'not-available',
+          stage: 'up_to_date',
+          version: this.state.currentVersion,
           message: `Development build v${this.state.currentVersion} (auto-updater active in packaged installer)`,
           lastCheckedAt: new Date().toISOString(),
         });

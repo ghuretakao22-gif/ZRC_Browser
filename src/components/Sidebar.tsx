@@ -54,7 +54,7 @@ export function Sidebar({
   autoSyncStatus,
   counts,
 }: SidebarProps) {
-  const versionText = `v${updaterState?.currentVersion ?? '1.8.0'}`;
+  const versionText = `v${updaterState?.currentVersion ?? '1.8.1'}`;
   const isUpdateReady = updaterState?.stage === 'downloaded';
   const isUpdateError = updaterState?.stage === 'error';
   const isUpdateChecking =

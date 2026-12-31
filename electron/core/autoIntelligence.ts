@@ -71,7 +71,7 @@ function fetchIntelWithEtag(
   return new Promise((resolve, reject) => {
     const client = url.startsWith('https:') ? https : http;
     const headers: Record<string, string> = {
-      'User-Agent': 'ZRC-Browser/1.7',
+      'User-Agent': 'ZRC-Browser/1.8',
       Accept: 'application/json',
     };
     if (etag) {
@@ -228,6 +228,8 @@ export class AutoIntelligenceManager {
       this.emit({
         stage: 'up_to_date',
         dailyBuildId: best.dailyBuildId,
+        updatedFromBuildId: null,
+        templateCount: best.devicePool.length,
         chromeStableVersion: best.chromeStable.version,
         coreInstalledVersion: coreStatus.version,
         percent: 100,
@@ -279,10 +281,12 @@ export class AutoIntelligenceManager {
 
         const feedUrls = this.resolveIntelFeedUrls();
         const prevEtag = !manual && fs.existsSync(this.etagPath) ? fs.readFileSync(this.etagPath, 'utf8').trim() : null;
+        const previousBuildId = this.currentIntel?.dailyBuildId ?? null;
 
         let activeDoc = this.currentIntel;
         let lastErrMsg = '';
         let fetchedOk = false;
+        let upgradedFrom: string | null = null;
 
         for (let i = 0; i < feedUrls.length; i++) {
           const url = feedUrls[i];
@@ -295,6 +299,9 @@ export class AutoIntelligenceManager {
               fs.renameSync(tmp, this.cachedIntelPath);
               if (res.etag && i === 0) {
                 fs.writeFileSync(this.etagPath, res.etag, 'utf8');
+              }
+              if (previousBuildId && verified.dailyBuildId !== previousBuildId) {
+                upgradedFrom = previousBuildId;
               }
               activeDoc = verified;
               this.currentIntel = verified;
@@ -415,9 +422,12 @@ export class AutoIntelligenceManager {
         }
 
         const pendingAfter = getPendingCoreSwap();
+        const tplCount = activeDoc?.devicePool?.length ?? 0;
         this.emit({
           stage: pendingAfter ? 'core_pending_swap' : 'up_to_date',
           dailyBuildId: activeDoc?.dailyBuildId ?? null,
+          updatedFromBuildId: upgradedFrom,
+          templateCount: tplCount,
           chromeStableVersion: activeDoc?.chromeStable?.version ?? null,
           coreInstalledVersion: getInstalledBrowserCoreStatus().version,
           pendingCoreSwapVersion: pendingAfter?.version ?? null,
@@ -427,7 +437,9 @@ export class AutoIntelligenceManager {
           lastSyncedAt: new Date().toISOString(),
           message: pendingAfter
             ? `Browser Core v${pendingAfter.version} staged`
-            : `Live Connected · ${activeDoc?.dailyBuildId ?? 'Ready'}`,
+            : upgradedFrom && activeDoc?.dailyBuildId
+              ? `Daily Fingerprint Updated → ${activeDoc.dailyBuildId} · ${tplCount} templates`
+              : `Live Connected · ${activeDoc?.dailyBuildId ?? 'Ready'}`,
         });
         return this.getStatus();
       } finally {

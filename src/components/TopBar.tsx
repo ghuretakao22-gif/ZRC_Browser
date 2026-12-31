@@ -6,11 +6,12 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Play,
+  RefreshCw,
   Scissors,
   Square,
   Sun,
 } from 'lucide-react';
-import { SyncState, SystemMetrics } from '../../electron/shared/types';
+import { AutoSyncStatus, SyncState, SystemMetrics, UpdaterState } from '../../electron/shared/types';
 import logoSvg from '../assets/logo.svg';
 
 interface TopBarProps {
@@ -19,11 +20,14 @@ interface TopBarProps {
   onToggleSidebar: () => void;
   metrics: SystemMetrics;
   syncState: SyncState | null;
+  autoSyncStatus: AutoSyncStatus | null;
+  updaterState: UpdaterState | null;
   theme: 'dark' | 'light';
   trimmingRam: boolean;
   onToggleTheme: () => void;
   onTrimRam: () => void;
   onToggleSynchronizer: () => void;
+  onCheckAllUpdates: () => void;
   onStopAll: () => void;
 }
 
@@ -33,16 +37,47 @@ export function TopBar({
   onToggleSidebar,
   metrics,
   syncState,
+  autoSyncStatus,
+  updaterState,
   theme,
   trimmingRam,
   onToggleTheme,
   onTrimRam,
   onToggleSynchronizer,
+  onCheckAllUpdates,
   onStopAll,
 }: TopBarProps) {
   const freeRamGb = (metrics.systemFreeRamMb / 1024).toFixed(1);
   const otherAppsGb = (metrics.otherWindowsRamMb / 1024).toFixed(1);
   const ramTooltip = `ZRC App: ${metrics.appRamMb} MB | Active Profiles: ${metrics.profilesRamMb} MB | Other Windows Apps: ${otherAppsGb} GB`;
+
+  const isUpdateReady = updaterState?.stage === 'downloaded';
+  const isDownloading = updaterState?.stage === 'downloading';
+  const isSyncing =
+    autoSyncStatus?.stage === 'syncing_intel' ||
+    autoSyncStatus?.stage === 'updating_core' ||
+    updaterState?.stage === 'checking';
+  const isOfflineOrError =
+    autoSyncStatus?.stage === 'offline' ||
+    autoSyncStatus?.stage === 'error' ||
+    autoSyncStatus?.offlineFallback ||
+    updaterState?.stage === 'error';
+
+  const lastSyncedLocal = autoSyncStatus?.lastSyncedAt
+    ? new Date(autoSyncStatus.lastSyncedAt).toLocaleString()
+    : 'Pending sync';
+  const chromeVer = autoSyncStatus?.chromeStableVersion || 'Auto';
+  const appVer = updaterState?.currentVersion || '1.8.1';
+  const intelLabel = isUpdateReady
+    ? `Update v${updaterState?.availableVersion ?? ''}`
+    : isDownloading
+      ? `Updating ${Math.round(updaterState?.percent ?? updaterState?.progressPercent ?? 0)}%`
+      : isSyncing
+        ? 'Syncing...'
+        : autoSyncStatus?.dailyBuildId
+          ? `Intel ${autoSyncStatus.dailyBuildId}`
+          : 'Intel Live';
+  const intelTooltip = `App: v${appVer} | Chrome: ${chromeVer} | Last synced: ${lastSyncedLocal} — Click to check Daily Intel & App updates`;
 
   return (
     <header className="h-14 shrink-0 border-b border-[#D5DCE6] dark:border-[#2B313D] satin-header px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3">
@@ -72,6 +107,35 @@ export function TopBar({
       </div>
 
       <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+        <button
+          type="button"
+          onClick={onCheckAllUpdates}
+          disabled={isSyncing}
+          title={intelTooltip}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-75 ${
+            isUpdateReady
+              ? 'border-emerald-400/80 bg-emerald-50 text-[#14532D] hover:bg-emerald-100 dark:border-emerald-500/45 dark:bg-emerald-500/15 dark:text-emerald-200'
+              : isOfflineOrError
+                ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200'
+                : 'border-[#D5DCE6] dark:border-[#2E3440] bg-white/85 dark:bg-[#232834] text-[#334155] dark:text-[#D1D5DB] hover:bg-[#FBF7EC] hover:border-[#C5932C]/55 hover:text-[#92620A] dark:hover:bg-[#D4AF37]/15 dark:hover:text-[#F6DF92]'
+          }`}
+        >
+          {isSyncing || isDownloading ? (
+            <RefreshCw className="w-3 h-3 text-[#B4821E] dark:text-[#E5C158] animate-spin shrink-0" />
+          ) : (
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isUpdateReady
+                  ? 'bg-[#15803D] animate-pulse'
+                  : isOfflineOrError
+                    ? 'bg-amber-500'
+                    : 'bg-[#15803D]'
+              }`}
+            />
+          )}
+          <span className="font-mono tabular-nums">{intelLabel}</span>
+        </button>
+
         <div
           title={ramTooltip}
           className="hidden sm:flex items-center gap-2.5 text-xs text-[#334155] dark:text-[#D1D5DB] bg-white/85 dark:bg-[#232834] border border-[#D5DCE6] dark:border-[#2E3440] rounded-lg px-2.5 py-1.5 cursor-help whitespace-nowrap shrink-0"

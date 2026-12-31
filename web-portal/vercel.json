@@ -34,6 +34,12 @@
       ]
     }
   ],
+  "crons": [
+    {
+      "path": "/api/cron/daily-intel",
+      "schedule": "0 0 * * *"
+    }
+  ],
   "rewrites": [
     { "source": "/api/releases/:file*", "destination": "/api/releases?file=:file*" },
     { "source": "/admin", "destination": "/index.html" },
