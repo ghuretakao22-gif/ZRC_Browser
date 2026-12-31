@@ -1,9 +1,9 @@
 {
-  "appEnabled": true,
+  "appEnabled": false,
   "lockMessage": "Service temporarily paused by administrator. Please check back shortly.",
   "minVersion": "1.7.0",
   "notice": "",
   "requireAccessKey": false,
   "accessKeys": [],
-  "updatedAt": "2026-12-25T09:43:49.937Z"
+  "updatedAt": "2026-12-31T17:37:05.462Z"
 }
