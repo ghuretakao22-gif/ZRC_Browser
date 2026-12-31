@@ -185,7 +185,7 @@ export async function saveControlStateToGitHub(nextState) {
 
 const DEFAULT_WIN_SHA256 =
   (process.env.WINDOWS_INSTALLER_SHA256 || '').trim() ||
-  '77c031d0b9cb2280459d622011b6c4f9b4a0d355c99c1e4f36c071693502ce8a';
+  'a286e394914147894273231c43409433b6f9509222914859e9ec4702dcdebbec';
 
 export async function fetchLatestReleaseMeta() {
   const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
@@ -196,7 +196,7 @@ export async function fetchLatestReleaseMeta() {
       const assets = Array.isArray(rel.assets) ? rel.assets : [];
       const winAsset = assets.find((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe'));
       const macAsset = assets.find((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.dmg'));
-      const ver = String(rel.tag_name || '1.8.1').replace(/^v/i, '');
+      const ver = String(rel.tag_name || '1.8.2').replace(/^v/i, '');
       const assetDigest =
         winAsset && typeof winAsset.digest === 'string'
           ? winAsset.digest.replace(/^sha256:/i, '').trim()
@@ -204,7 +204,7 @@ export async function fetchLatestReleaseMeta() {
       return {
         latestVersion: ver,
         releaseDate: rel.published_at || new Date().toISOString(),
-        fileSizeWin: winAsset ? winAsset.size : 105111212,
+        fileSizeWin: winAsset ? winAsset.size : 105056050,
         fileSha256Win: assetDigest || DEFAULT_WIN_SHA256,
         downloadUrlWin:
           winAsset?.browser_download_url ||
@@ -217,11 +217,11 @@ export async function fetchLatestReleaseMeta() {
     // fallback cleanly
   }
   return {
-    latestVersion: '1.8.1',
+    latestVersion: '1.8.2',
     releaseDate: new Date().toISOString(),
-    fileSizeWin: 105111212,
+    fileSizeWin: 105056050,
     fileSha256Win: DEFAULT_WIN_SHA256,
-    downloadUrlWin: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest/download/ZRC.Browser.Setup.1.8.1.exe`,
+    downloadUrlWin: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest/download/ZRC.Browser.Setup.1.8.2.exe`,
     downloadUrlMac: null,
     releaseReady: false,
   };

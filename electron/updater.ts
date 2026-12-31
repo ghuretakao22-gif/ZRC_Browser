@@ -205,7 +205,7 @@ export class AppUpdater {
   public installNow(): void {
     if (!app.isPackaged) return;
     setImmediate(() => {
-      autoUpdater.quitAndInstall(false, true);
+      autoUpdater.quitAndInstall(true, true);
     });
   }
 

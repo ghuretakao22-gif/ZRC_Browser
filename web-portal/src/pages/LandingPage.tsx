@@ -24,7 +24,7 @@ interface LandingPageProps {
   onNavigate: (to: 'home' | 'admin' | 'privacy' | 'terms') => void;
 }
 
-const FALLBACK_WIN_SHA256 = '77c031d0b9cb2280459d622011b6c4f9b4a0d355c99c1e4f36c071693502ce8a';
+const FALLBACK_WIN_SHA256 = 'a286e394914147894273231c43409433b6f9509222914859e9ec4702dcdebbec';
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '100.2 MB';
@@ -35,8 +35,8 @@ export function LandingPage({ status, onNavigate }: LandingPageProps) {
   const [copiedHash, setCopiedHash] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const version = status?.latestVersion || '1.8.1';
-  const winUrl = status?.downloadUrlWin || '/api/releases/ZRC.Browser.Setup.1.8.1.exe';
+  const version = status?.latestVersion || '1.8.2';
+  const winUrl = status?.downloadUrlWin || '/api/releases/ZRC.Browser.Setup.1.8.2.exe';
   const macUrl = status?.downloadUrlMac || null;
   const sha256Win = status?.fileSha256Win || FALLBACK_WIN_SHA256;
   const releaseDate = status?.releaseDate
